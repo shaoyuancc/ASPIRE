@@ -145,7 +145,13 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
             "*/manifest.json"
         )
     )
-    passes = json.loads(manifests[-1].read_text())["passes"] if manifests else "?"
+    manifest = json.loads(manifests[-1].read_text()) if manifests else {}
+    score = f"{manifest.get('passes', '?')}/50"
+    if "success_rate" in manifest:  # On a station no pass rate decides
+        score = (
+            f"success {manifest['success_rate']:.1%}, {manifest['throughput']:.2f} per minute, "
+            f"{manifest['damaged']:.1f} damaged"
+        )
 
     lines = [
         "# Skills Under Test\n",
@@ -153,7 +159,7 @@ def stage_proposals(run_root: Path, benchmark: str, suite: str, task_id: int, ou
         "NOT in the shared library** — whether they get promoted is what your verdict decides. "
         "Do not go looking for them under `skills/`; this file is their only home. Re-solve the "
         "task from the library PLUS this file, without seeing the author's program.\n",
-        f"The task's own program scores **{passes}/50** held-out. Read that before drawing "
+        f"The task's own program scores **{score}** held-out. Read that before drawing "
         "conclusions from your own score: on a task whose residual failure is kinematic, a low "
         "score of your own is expected and is **not** by itself a refutation. Judge each proposal "
         "on whether it transmits and whether its mechanism reproduces.\n",

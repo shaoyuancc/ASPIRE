@@ -199,8 +199,7 @@ Subagents stop Stage 1 when:
 - **5 iterations** completed → **max iterations**
 - Best improvement < **5pp** for 2 consecutive iterations → **plateau**
 
-For Station, 80% is the share of episodes that pass: those that reach the goal of the task for
-success and for throughput. An improvement counts for the plateau if success (over the parts of
-all episodes) rises by 5pp or throughput by 5%, because at the start no episode passes yet.
+On Station only the second applies: there is no score that solves a task (`docs/station.md`), so
+the search runs all 5 iterations. For the same reason every Station task is a candidate for it.
 
 If Stage 1 is BLOCKED: subagent skips Stage 2 and returns immediately.

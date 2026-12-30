@@ -1081,6 +1081,28 @@ def test_rerun_sweep_names_only_weak_tasks_left_behind_by_the_library(tmp_path: 
     assert "Every task is done" in written
 
 
+def test_a_station_task_is_shown_by_its_results_and_always_swept(tmp_path: Path, monkeypatch):
+    """No pass rate solves a station's task, not even one of 100%."""
+    progress = load_script("gen_progress")
+    run_root = tmp_path / "campaign"
+    task = run_root / "station" / "station" / "task_0"
+    _attempt_result(task, passes=50, library_sha="stale00000000000")
+    (run_root / "tasks.json").write_text(
+        json.dumps([{"benchmark": "station", "suite": "station", "task_id": 0}])
+    )
+    path = next(task.glob("validation/runs/*/manifest.json"))
+    results = {"success_rate": 0.987, "throughput": 21.5, "damaged": 0.4}
+    path.write_text(json.dumps(json.loads(path.read_text()) | results))
+
+    monkeypatch.setattr(progress.sys, "argv", ["gen_progress.py", "--run-root", str(run_root)])
+    progress.main()
+    written = (run_root / "progress.md").read_text()
+
+    assert "success 98.7%, 21.50 per minute, 0.4 damaged" in written.split("## Rerun sweep")[0]
+    assert "station/station/task_0" in written.split("## Rerun sweep")[1]
+    assert "50/50" not in written
+
+
 def test_the_rerun_sweep_is_withheld_until_the_campaign_finishes(tmp_path: Path, monkeypatch):
     """The sweep's whole value is that each rerun sees the final library."""
     progress = load_script("gen_progress")

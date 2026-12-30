@@ -4,6 +4,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import shutil
 import sys
 from types import ModuleType
 
@@ -682,23 +683,6 @@ def test_real_server_reaches_a_joint_target_and_keeps_its_frames():
         adapter.close()
 
 
-@pytest.mark.parametrize(
-    ("success", "throughput", "passes"), [(0.8, 26, True), (0.79, 30, False), (1.0, 25.9, False)]
-)
-def test_an_episode_passes_at_the_goal_for_success_and_throughput(
-    station, monkeypatch, success, throughput, passes
-):
-    offered = [
-        {**task, "goal": {"success": 0.8, "throughput": 26}} for task in FakeStation().tasks()
-    ]
-    monkeypatch.setattr(FakeStation, "tasks", lambda self: offered)
-    adapter = _adapter(station)
-    result = {"success": success, "throughput": throughput}
-    monkeypatch.setattr(adapter.episode, "finish", lambda error=None, play_out=False: result)
-    assert adapter.check_success() is passes
-    assert adapter.metadata.to_manifest_record()["goal"] == {"success": 0.8, "throughput": 26.0}
-
-
 def test_only_sweeps_play_an_episode_to_the_end_of_its_time(station, monkeypatch):
     from cap_harness import cli
 
@@ -739,3 +723,11 @@ def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatc
     assert score.main() == 0
     lines = capsys.readouterr().out.splitlines()
     assert [Path(line.split(":")[0]).name for line in lines] == ["gentle", "fast", "slow", "poor"]
+
+    # Only some of the scenes
+    other = tmp_path / "slow/66/r"
+    shutil.copytree(tmp_path / "poor/51/r", other)
+    for seeds, success in ((["51"], "99.2%"), (["66"], "97.0%")):
+        monkeypatch.setattr("sys.argv", ["score", str(tmp_path / "slow"), "--seeds", *seeds])
+        assert score.main() == 0
+        assert success in capsys.readouterr().out

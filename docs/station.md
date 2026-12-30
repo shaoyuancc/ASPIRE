@@ -25,7 +25,7 @@ The name of the task, its length in control ticks and its words:
 .venv-station/bin/python -c "
 from cap_harness.station.registry import StationTaskRegistry
 for task in StationTaskRegistry().enumerate_tasks():
-    print(task.task_name, task.horizon, task.goal_success, task.goal_throughput, task.language)
+    print(task.task_name, task.horizon, task.language)
 "
 ```
 
@@ -109,9 +109,11 @@ labelled with the name of the object. `run.json` says `"segmentation": "exact"`,
 (`cumulative_reward` in `outcome.json`), a throughput and a number of damaged objects;
 `evaluation/station.json` has all counts.
 
-- **An episode passes** (`task_success`) if it reaches the goal of the task for success and for
-  throughput. The goal is in the list of tasks above (`task.goal_success`,
-  `task.goal_throughput`). Pass rates and their thresholds work as for every benchmark.
+- **A task is never solved.** There is no success rate or throughput that is good enough, so the
+  thresholds for pass rates in the skills do not apply. Every task counts as below them: it is
+  a task for the evolutionary search and for the rerun sweep, and the search runs all its rounds.
+- `task_success` is true if every part that was tried succeeded. It says nothing about speed, so
+  do not choose programs by it.
 - **The better of two programs** is the one with the higher success rate, in whole percent and over
   the parts of all episodes together. If that is the same, the one with the higher throughput, to
   two digits. If that is the same too, the one that damages less. `evosearch_eval.py` ranks like

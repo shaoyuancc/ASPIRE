@@ -480,13 +480,13 @@ class StationAdapter(RobosuiteAdapter):
         return bases.min(axis=0) - REACH_M, bases.max(axis=0) + REACH_M
 
     def check_success(self) -> bool | None:
-        """End the episode and return whether it reached the goal of the task.
+        """End the episode and return whether every part of the task that was tried succeeded.
 
         None if the server keeps the result to itself, as when a finished program is scored.
 
-        The server says what succeeded, as a share of the task's parts or a yes or no, and how fast
-        it went. Its list of tasks says how much of both is the goal; without one, everything must
-        succeed. The share itself becomes the reward of the run.
+        The server says what succeeded, as a share of the task's parts or a yes or no. The share
+        itself becomes the reward of the run. Programs are compared by ``station.score`` and not
+        by this verdict, which says nothing about speed.
         """
         if self.result is None:
             play_out = os.environ.get("STATION_PLAY_OUT", "0") != "0"
@@ -496,12 +496,7 @@ class StationAdapter(RobosuiteAdapter):
             if callable(save):
                 save(self.result)
         success = self.result.get("success")
-        if success is None:
-            return None
-        return (
-            float(success) >= self.metadata.goal_success
-            and float(self.result.get("throughput") or 0.0) >= self.metadata.goal_throughput
-        )
+        return None if success is None else float(success) >= 1.0
 
     def get_task_metadata(self) -> Mapping[str, object]:
         """The task as the station describes it."""

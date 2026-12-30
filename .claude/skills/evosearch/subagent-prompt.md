@@ -76,7 +76,7 @@ The commands below are LIBERO-Pro's. For another benchmark, use the values of it
 | Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
 | Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
 | What candidates are ranked by | pass rate | success in whole percent, then throughput, then damage (`docs/station.md`). `evosearch_eval.py` does it |
-| When an episode passes | the task is solved | it reaches the goal of the task for success and for throughput |
+| When the search stops | ≥80%, or 5 iterations | 5 iterations. No score solves a task, so no number of percent is a target |
 
 On Station, read `docs/station.md` before writing a candidate: arm names, cameras, grippers, limits
 and the control rate come from `station.get_controller_metadata()`. If the task context lists
@@ -294,8 +294,8 @@ python3 .claude/skills/evosearch/scripts/analyze_evosearch_traces.py --iter-dir 
 - Best candidate ≥ **80%** on seeds 51–65 → **SOLVED**
 - **5 iterations** completed
 
-On Station, 80% is the share of episodes that pass, as everywhere. The best candidate is the first
-of the leaderboard.
+On Station only the second applies. The best candidate is the first of the leaderboard. Report its
+success rate, throughput and damage where this template asks for a pass rate.
 
 **When progress stalls:** Do NOT stop early just because recent iterations showed small gains.
 Use the remaining iteration budget to explore structurally new approaches — different grasp

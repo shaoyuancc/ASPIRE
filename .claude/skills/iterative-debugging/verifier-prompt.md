@@ -93,6 +93,18 @@ hiding one corrupts the library.
 | Program attempts | **2 maximum** (`v01`, `v02`) |
 | Pass criterion | **≥ 4 of 5 seeds** with `task_success: true` |
 
+On Station no score solves a task, so the pass criterion is a comparison: your program is better
+than the first program of the task, which was written without the proposed skills. The coordinator
+wrote the result of that program on the same five seeds to `$VERIFY_DIR/initial_score.txt`; this
+file has only numbers, so you may read it. This gives yours:
+
+  .venv-station/bin/python -m cap_harness.station.score "$VERIFY_DIR/debug/v01"
+
+The better one has the higher success rate, in whole percent; if that is the same, the higher
+throughput; if that is the same too, less damage. Where this template says that at least 4 of 5
+seeds pass, read that your program is better. In the report, `passes` is then 5 if it is and 0 if
+it is not, and `notes` has both results.
+
 The budget is the measurement. A skill that transmits well gets there quickly; one that needs
 extensive rediscovery has not captured what it claims to. Do not exceed two attempts — a third
 would be measuring your persistence rather than the skill.

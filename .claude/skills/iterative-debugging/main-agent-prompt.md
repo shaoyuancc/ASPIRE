@@ -436,6 +436,14 @@ The same script stages workers (`dispatch.py worker ...`).
 It refuses politely when a task proposed nothing, which is a real state and not an error: one task
 this campaign finished with no `skill_report.json` at all and there was nothing to verify.
 
+For Station, also write down the result that the verifier has to beat, that of the first program,
+before the agent starts (the `sed` takes the path of the task out of the line):
+
+```bash
+.venv-station/bin/python -m cap_harness.station.score "$TASK_DIR/debug/initial" \
+    --seeds 51 52 53 54 55 | sed 's/^[^:]*: //' > "$VERIFY_DIR/initial_score.txt"
+```
+
 **Then read what it staged, and edit it.** Two things the script cannot judge:
 
 - **Keep the pass counts, drop the seed identities.** "11/15 → 14/15 on development seeds" is what
@@ -586,9 +594,9 @@ and records an immutable manifest under
 `$RUN_ROOT/$BENCHMARK/$SUITE/task_$TASK_ID/validation/runs/<run_id>/` (videos, rollout results,
 and per-seed logs included). Freeze the selected policy throughout evaluation.
 For Station, run the script with `.venv-station/bin/python`; the manifest also has
-`success_rate`, `throughput` and `damaged`. An episode passes if it reaches the goal of the task for
-success and for throughput, so pass rates and thresholds in this guide hold as they are. Which of two
-programs is better, `docs/station.md` says.
+`success_rate`, `throughput` and `damaged`. Report these instead of a pass rate. No score solves a
+task, so thresholds for pass rates in this guide do not apply, and every task counts as below them.
+Which of two programs is better, `docs/station.md` says.
 Never send evaluation failures back for development tuning. Disclose any reuse of
 a previously exercised evaluation partition. Regenerate progress after it finishes.
 A task is `done` only with all `$HELDOUT_COUNT` held-out results on disk.

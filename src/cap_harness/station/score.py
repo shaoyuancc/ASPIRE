@@ -1,19 +1,15 @@
 """What decides between programs on a station: success, then throughput, then damage.
 
-    .venv-station/bin/python -m cap_harness.station.score SWEEP [SWEEP ...]
+    .venv-station/bin/python -m cap_harness.station.score SWEEP [SWEEP ...] [--seeds 51 52 ...]
 
 prints one line for each sweep, the best first. A sweep is a folder with runs, such as the
 ``--output-root`` of ``run-batch``.
 
 A station's task has many parts, so an episode has a success rate and a throughput, and not only
-a verdict. Two questions have two answers:
-
-- Is the task solved? An episode passes (``task_success``) if it reaches the goal that the station
-  states for success and for throughput. Pass rates and their thresholds then mean what they mean
-  on every benchmark.
-- Which of two programs is better? The one with the higher success rate, in whole percent and
-  counted over the parts of all episodes together. If that is the same, the one with the higher
-  throughput, to two digits. If that is the same too, the one that damages less.
+a verdict. The better of two programs is the one with the higher success rate, in whole percent
+and counted over the parts of all episodes together. If that is the same, the one with the higher
+throughput, to two digits. If that is the same too, the one that damages less. There is no score
+from which on a task is solved.
 """
 
 from __future__ import annotations
@@ -88,17 +84,20 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("sweeps", type=Path, nargs="+")
+    parser.add_argument("--seeds", type=int, nargs="+", help="only these seeds of each sweep")
+    args = parser.parse_args()
     sweeps = []
-    for sweep in parser.parse_args().sweeps:
+    for sweep in args.sweeps:
         outcomes = sorted(sweep.rglob("outcome.json"))
+        if args.seeds:  # Runs are in <seed>/<run id>/
+            outcomes = [path for path in outcomes if int(path.parents[1].name) in args.seeds]
         if not outcomes:
             raise SystemExit(f"no finished runs in {sweep}")
         verdicts = [json.loads(path.read_text()) for path in outcomes]
-        passes = sum(bool(verdict.get("task_success")) for verdict in verdicts)
         errors = sum(not verdict.get("program_ok") for verdict in verdicts)
         score = combine(read_run(path.parent) for path in outcomes)
         early = sum(ended_early(path.parent) for path in outcomes)
-        note = f"{passes}/{len(outcomes)} passed, {errors} program errors"
+        note = f"{len(outcomes)} episodes, {errors} program errors"
         if early:
             note += (
                 f", {early} ended before the time was over, so what they left undone is not counted"

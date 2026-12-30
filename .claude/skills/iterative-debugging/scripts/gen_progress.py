@@ -245,6 +245,14 @@ def fmt_rate(passes: int, trials: int) -> str:
     return f"{passes}/{trials} ({pct}%)"
 
 
+def fmt_station(manifest: dict) -> str:
+    """The results that count on a station, where no pass rate decides."""
+    return (
+        f"success {manifest['success_rate']:.1%}, {manifest['throughput']:.2f} per minute, "
+        f"{manifest['damaged']:.1f} damaged"
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -330,7 +338,10 @@ def main() -> None:
             # Manifests may exist but none match the selected code.
             trials, passes, run_note = 0, 0, ""
         status = get_status(fix_code, trials)
-        rate = (fmt_rate(passes, trials) + run_note) if trials > 0 else "—"
+        result = fmt_rate(passes, trials)
+        if manifest is not None and "success_rate" in manifest:
+            result = fmt_station(manifest)
+        rate = (result + run_note) if trials > 0 else "—"
         if rerun_label:
             label = f"{label} [{rerun_label}]"
         skills_attempt = attempt_with_skills(task_dir)
@@ -360,9 +371,11 @@ def main() -> None:
             # since this task ran; a weak result under the *current* library
             # would just be reproduced.
             ran_under = (read_json(attempt / "skill_report.json") or {}).get("skill_library_sha")
-            if passes / trials < args.rerun_threshold and ran_under != current_library:
+            # No score solves a station's task, so it always counts as weak.
+            weak = benchmark == "station" or passes / trials < args.rerun_threshold
+            if weak and ran_under != current_library:
                 rerun_candidates.append(
-                    f"{ref} — {fmt_rate(passes, trials)}, ran under "
+                    f"{ref} — {result}, ran under "
                     f"`{ran_under or 'unrecorded'}`, library now `{current_library}`"
                 )
 
@@ -427,16 +440,19 @@ def main() -> None:
     # each reruns against the richest library the campaign produced.
     all_done = not pending_tasks and not stage1_done_tasks and not stage1_running_tasks
     if rerun_candidates:
+        weak_means = f"scored below {args.rerun_threshold:.0%}"
+        if any(candidate.startswith("station/") for candidate in rerun_candidates):
+            weak_means += " (or are a station's, where no score is enough)"
         lines.append("## Rerun sweep")
         lines.append("")
         if all_done:
             lines.append(
-                f"Every task is done. These scored below {args.rerun_threshold:.0%} under a "
+                f"Every task is done. These {weak_means} under a "
                 "library that has since changed — rerun them against the current one:"
             )
         else:
             lines.append(
-                f"These scored below {args.rerun_threshold:.0%} under a library that has since "
+                f"These {weak_means} under a library that has since "
                 "changed. **Do not rerun yet** — the sweep runs once, after every task is done, "
                 "so each rerun sees the final library:"
             )
