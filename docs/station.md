@@ -41,16 +41,27 @@ The step limit is the length of the task. `--init-mode` is `saved`, and a seed i
 scene. `--camera-width` and `--camera-height` have no effect, because the station fixes the size of
 its images; `run.json` records the true one.
 
-When a program ends before the time is over, `run` ends the episode at once, so a program that only
-looks or tests one motion costs no more than that. `run-batch`, `evosearch_eval.py` and
-`run_validation.py` compare programs. They let the scene go on to the end of the time while the robot
+When a program ends before the time is over, also with an error, `run` ends the episode at once, so
+a program that only looks or tests one motion costs no more than that. `run-batch`,
+`evosearch_eval.py` and `run_validation.py` compare programs. They let the scene go on to the end of the time while the robot
 stands still, as the final scoring does, because what is left undone counts: cups that go by on a
 belt are missed, for example. With `STATION_PLAY_OUT=1` in the environment `run` does this too, and
 with `STATION_PLAY_OUT=0` `run-batch` does not.
 
 After the last step every motion fails with `run reached max_steps=...`, `timestamp_s` stands still
 and the program goes on. A loop that does not look at the result of its motions, or that waits for a
-later time than a smaller `--max-steps` allows, never ends.
+later time than a smaller `--max-steps` allows, never ends. To work until the time is over is normal
+on a station: `outcome.json` then says `step_limit` or `environment_truncated` and still
+`program_ok: true`, also if the program stopped with an error because its last motion failed.
+
+An episode takes minutes to compute, or hours for a long task, so the `timeout 600` of the skills can
+kill it. Measure one episode and allow twice its time. An episode that was killed has no result, and
+comparisons count it as failed.
+
+An episode of 600 s writes 1 to 1.5 GB, nearly all of it under `media/`, and longer ones write more
+in proportion. A whole campaign is several hundred episodes. Look at the free space (`df -h .`)
+before each sweep. When it gets short, delete the `media/` folders of runs that nobody will look at
+again. Keep the other files: scores and the scripts that skip finished runs need them.
 
 ## Semantics
 
@@ -72,7 +83,8 @@ Everything that depends on the robot is looked up at run time:
   error `unsupported`; the arm itself moves as usual.
 - **Arms.** Any number of arms. `primary` and `secondary`, the defaults of the
   shared tools, are the first and the second arm. `step()`, `set_grippers()` and synchronized
-  motions need the arms' own names.
+  motions need the arms' own names, and so do the mappings of the robot state: where a skill reads
+  `end_effector_poses["primary"]`, write the name of the arm.
 - **Frames.** Every pose is in the frame `station`, which is `get_robot_state().base_frame`. The
   end-effector frame has its origin between the finger pads, +z towards the fingertips and x along
   the direction in which the jaws open. For a hand with fingers it is the hand's own grasp frame,
@@ -149,5 +161,5 @@ differences:
   still a call in `trace/`, so prefer a trajectory or a motion function where one will do.
 - `episode/reset.json` contains the description of the task from the server.
 
-If a program ends with an error, the station ends the episode at that moment and records it as
-stopped; what was done until then counts. If it ends without one, see "Setup" above.
+If a program ends with an error, the station records the error. Whether the scene then goes on is the
+same as for a program that ends without one, see "Setup" above.

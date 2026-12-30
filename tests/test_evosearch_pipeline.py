@@ -233,7 +233,7 @@ def test_analyzer_counts_failed_spans(tmp_path: Path):
     assert signals["motion_calls"] == 2
 
 
-def _station_evaluator(tmp_path, monkeypatch, scores, *extra):
+def _station_evaluator(tmp_path, monkeypatch, scores, *extra, killed=None):
     """Run the evaluator on made-up episodes, and return which ones it asked for."""
     evaluator = load_script("evosearch_eval")
     iter_dir = tmp_path / "iter_00"
@@ -246,6 +246,8 @@ def _station_evaluator(tmp_path, monkeypatch, scores, *extra):
         option = dict(zip(command[2::2], command[3::2], strict=True))
         name = Path(option["--program"]).parent.name
         asked.append((name, int(option["--seed"])))
+        if asked[-1] == killed:
+            return SimpleNamespace(returncode=137)
         run_dir = Path(option["--output-root"], "station/whole/00-whole", f"{asked[-1][1]:04d}/r")
         (run_dir / "source").mkdir(parents=True)
         (run_dir / "source/program.py").write_bytes(Path(option["--program"]).read_bytes())
@@ -286,6 +288,14 @@ def test_throughput_decides_between_station_candidates_of_equal_success(tmp_path
     _, summary = _station_evaluator(tmp_path, monkeypatch, scores)
     assert summary["best_candidate"] == "candidate_B"
     assert summary["best_standing"] == "success 99.1%, 20.00 per minute, 0.0 damaged"
+
+
+def test_a_killed_station_trial_counts_as_failed(tmp_path, monkeypatch):
+    scores = {"candidate_A": 0.6, "candidate_B": 0.59}
+    _, summary = _station_evaluator(tmp_path, monkeypatch, scores, killed=("candidate_A", 52))
+    assert summary["best_candidate"] == "candidate_B"
+    rates = {row["candidate"]: row["success_rate"] for row in summary["candidates"]}
+    assert rates == {"candidate_A": 0.56, "candidate_B": 0.59}
 
 
 def test_station_candidates_are_ranked_by_their_share_and_never_run_twice(tmp_path, monkeypatch):

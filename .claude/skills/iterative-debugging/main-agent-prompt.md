@@ -238,8 +238,8 @@ Update the ledger, send all dispatches in one message, then **stop and go idle**
 
 ### 3. Dispatching a Stage 1 subagent
 
-Assign MAX_STEPS once (default 1000 unless configured otherwise) and use it for
-both development and evaluation, with the benchmark's INIT_MODE. Keep camera settings consistent
+Assign MAX_STEPS once (default 1000 unless configured otherwise; for Station the length of the
+task) and use it for both development and evaluation, with the benchmark's INIT_MODE. Keep camera settings consistent
 between stages; the existing defaults are 800×512.
 Use the configured benchmark runtime/container.
 
@@ -426,12 +426,12 @@ verifier prompt with the standing addenda and disputes already filled in:
 
 ```bash
 python3 .claude/skills/iterative-debugging/scripts/dispatch.py verify \
-    --suite "$SUITE" --task-id "$TASK_ID" --gpu "$GPU"
+    --benchmark "$BENCHMARK" --suite "$SUITE" --task-id "$TASK_ID" --gpu "$GPU"
 ```
 
 It prints the prompt path. **Dispatch the agent with "read this file and follow it exactly" —
 never paste the contents inline**, or the record of what an agent was told dies with the context.
-The same script stages workers (`dispatch.py worker ...`).
+The same script stages workers (`dispatch.py worker ...`, with the same options).
 
 It refuses politely when a task proposed nothing, which is a real state and not an error: one task
 this campaign finished with no `skill_report.json` at all and there was nothing to verify.

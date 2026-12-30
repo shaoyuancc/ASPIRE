@@ -148,12 +148,18 @@ def _apply_joint_margin(urdf: Any, margin: float = 0.15) -> Any:
     return urdf
 
 
+# The margin above is for the Panda. The station's robot may start and work close to a joint limit,
+# where a wide margin puts poses that the arm can reach off by centimetres.
+STATION_JOINT_MARGIN_RAD = 0.02
+
+
 def _load_station_arm(arm: str) -> tuple[pk.Robot, int]:
     import yourdfpy
 
     spec = station.arms()[arm]
     document = io.BytesIO(ET.tostring(station.single_arm_urdf(arm)))
-    robot = pk.Robot.from_urdf(_apply_joint_margin(yourdfpy.URDF.load(document)))
+    urdf = _apply_joint_margin(yourdfpy.URDF.load(document), STATION_JOINT_MARGIN_RAD)
+    robot = pk.Robot.from_urdf(urdf)
     if list(robot.joints.actuated_names) != spec["joints"]:
         raise ValueError(f"the URDF orders the joints of {arm} differently from robot.json")
     return robot, robot.links.names.index(spec["hand_link"])

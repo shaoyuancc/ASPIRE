@@ -11,7 +11,9 @@ description: End-to-end guide for running the Evolutionary Search-style iterativ
 
 ### Benchmark environment
 Commands and camera names in this guide are LIBERO's. For Station, use the values of its column in
-the Benchmark Profiles table of the subagent prompt, and `docs/station.md`.
+the Benchmark Profiles table of the subagent prompt, and `docs/station.md`. A task of Station has
+many objects, so the budget of motion calls in §8 holds for each object and not for the program.
+Between two candidates that score alike, the ranking decides.
 
 Complete the target benchmark's setup guide (for LIBERO: `scripts/bootstrap_libero.sh`, then
 export `LIBERO_CONFIG_PATH="$PWD/.libero"`, `MUJOCO_GL=egl`, `PYOPENGL_PLATFORM=egl`,
@@ -514,7 +516,7 @@ python3 .claude/skills/evosearch/scripts/analyze_evosearch_traces.py --iter-dir 
 |--------|-------|--------------|
 | `program_ok=false` | `outcome.json` | Program crashed or was rejected — read `error` and fix API usage first |
 | `task_success=false`, `termination_reason=program_completed` | `outcome.json` | Ran clean but the goal predicate failed — geometry/placement issue |
-| `termination_reason=step_limit` | `outcome.json` | Too many motion ticks — cut waypoints (§8 motion budget) |
+| `termination_reason=step_limit` | `outcome.json` | Too many motion ticks — cut waypoints (§8 motion budget). On Station: the program worked until the time was over, which is normal |
 | failed `solve_ik`/`plan_motion` span | `trace/events.jsonl` (`ok:false`) | Target out of workspace or planner failure — stage the pose or switch backend |
 | `segment_text` with zero segmentations | `trace/calls/*/output.json` | Bad prompt — revise from overlays |
 | gripper closes, object never rises | keyframes / video | Grasp missed — verify with post-lift re-localization |

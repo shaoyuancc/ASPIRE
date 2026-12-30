@@ -18,18 +18,19 @@ import argparse
 from collections.abc import Iterable, Mapping
 import json
 from pathlib import Path
+import sys
 from typing import Any
 
 KEYS = ("successes", "tries", "throughput", "damaged")
 
 
 def read_run(run_dir: Path) -> dict[str, float]:
-    """What the station counted in one run; zeros if the run left no result."""
+    """What the station counted in one run; empty if the run left no result."""
     path = run_dir / "evaluation/station.json"
     try:
         result = json.loads(path.read_text())
     except (OSError, ValueError):
-        result = {}
+        return {}
     # A station without parts to count says only yes or no.
     success = float(result.get("success") or 0.0)
     tries = result.get("tries", 1)
@@ -42,17 +43,25 @@ def read_run(run_dir: Path) -> dict[str, float]:
 
 
 def ended_early(run_dir: Path) -> bool:
-    """Whether the program ended the episode before its time was over, without an error."""
+    """Whether the episode ended before its time was over."""
     try:
         result = json.loads((run_dir / "evaluation/station.json").read_text())
-        return not result.get("error") and result["ended_at"] < result["seconds"] - 0.1
+        return result["ended_at"] < result["seconds"] - 0.1
     except (OSError, ValueError, KeyError):
         return False
 
 
 def combine(rows: Iterable[Mapping[str, Any]]) -> dict[str, float]:
-    """Success over the parts of all episodes together; means per episode for the rest."""
-    kept = [{key: float(row.get(key) or 0.0) for key in KEYS} for row in rows]
+    """Success over the parts of all episodes together; means per episode for the rest.
+
+    An episode without a result, such as one that was killed, is a failure: nothing in it
+    succeeded, out of as many tries as the other episodes have on average.
+    """
+    rows = list(rows)
+    kept = [{key: float(row.get(key) or 0.0) for key in KEYS} for row in rows if "tries" in row]
+    if kept:
+        tries = sum(row["tries"] for row in kept) / len(kept)
+        kept += [dict.fromkeys(KEYS, 0.0) | {"tries": tries}] * (len(rows) - len(kept))
     episodes = max(1, len(kept))
     return {
         "success_rate": round(
@@ -89,15 +98,23 @@ def main() -> int:
     sweeps = []
     for sweep in args.sweeps:
         outcomes = sorted(sweep.rglob("outcome.json"))
-        if args.seeds:  # Runs are in <seed>/<run id>/
+        started = {path.parents[1] for path in sweep.rglob("run.json")}  # <seed>/<run id>/run.json
+        if args.seeds:
             outcomes = [path for path in outcomes if int(path.parents[1].name) in args.seeds]
+            started = {folder for folder in started if int(folder.name) in args.seeds}
         if not outcomes:
-            raise SystemExit(f"no finished runs in {sweep}")
+            print(f"{sweep}: no finished runs", file=sys.stderr)
+            continue
+        missing = len(started - {path.parents[1] for path in outcomes})
         verdicts = [json.loads(path.read_text()) for path in outcomes]
         errors = sum(not verdict.get("program_ok") for verdict in verdicts)
-        score = combine(read_run(path.parent) for path in outcomes)
+        score = combine([read_run(path.parent) for path in outcomes] + [{}] * missing)
         early = sum(ended_early(path.parent) for path in outcomes)
         note = f"{len(outcomes)} episodes, {errors} program errors"
+        if missing:
+            note += (
+                f", {missing} more without a result (killed or still running), counted as failed"
+            )
         if early:
             note += (
                 f", {early} ended before the time was over, so what they left undone is not counted"
@@ -105,7 +122,7 @@ def main() -> int:
         sweeps.append((rank(score), f"{sweep}: {describe(score)}, {note}"))
     for _, line in sorted(sweeps, key=lambda item: item[0], reverse=True):
         print(line)
-    return 0
+    return 0 if sweeps else 1
 
 
 if __name__ == "__main__":

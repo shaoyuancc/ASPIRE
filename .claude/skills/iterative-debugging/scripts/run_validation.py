@@ -146,13 +146,17 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
             stated = StationTaskRegistry().resolve(suite, task_id).horizon
         else:
             stated = None
-    except ImportError as exc:
+    except Exception as exc:
         if benchmark == "station":
             # Its tasks are far from 1000 ticks, and only its server knows how long they are.
             raise SystemExit(
                 f"cannot ask the station for the length of {suite} ({exc}); run this script with "
                 ".venv-station/bin/python, or pass --max-steps"
             ) from exc
+        if not isinstance(exc, ImportError):
+            # Optional horizon lookup has a documented fallback and warning.
+            print(f"WARNING: horizon lookup failed for {benchmark}/{suite}: {exc}", file=sys.stderr)
+            return 1000
         # Do NOT swallow this. Run under the benchmark's own interpreter
         # (e.g. .venv-robosuite/bin/python); under a bare `python3` the registry is
         # not importable, the horizon silently falls back to 1000, and Stage 2 --
@@ -162,10 +166,6 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
             "ticks. Re-run with the benchmark venv's python if this task states a horizon.",
             file=sys.stderr,
         )
-        stated = None
-    # Optional horizon lookup has a documented fallback and warning.
-    except Exception as exc:
-        print(f"WARNING: horizon lookup failed for {benchmark}/{suite}: {exc}", file=sys.stderr)
         stated = None
     return int(stated) if stated else 1000
 

@@ -189,6 +189,7 @@ def run_program(
     protocol_evaluator: object | None = None
     protocol_saved = False
     termination_reason = "harness_error"
+    program_ok = False
     adapter_closed = False
     cleanup_errors: list[str] = []
 
@@ -410,7 +411,12 @@ def run_program(
         sanitized_stdout = redact(execution.stdout)
         (recorder.root / "logs/program.stdout").write_text(str(sanitized_stdout), encoding="utf-8")
         (recorder.root / "logs/program.stderr").write_text("", encoding="utf-8")
-        if benchmark == "station" and execution.error is not None:
+        # A station's program works until the time is over. That its next motion then fails, or
+        # that it stops with an error because of that, is a normal end.
+        full_time = benchmark == "station" and (
+            recorder.terminal_reason == "step_limit" or recorder.truncated
+        )
+        if benchmark == "station" and execution.error is not None and not full_time:
             adapter.program_error = execution.error.message
         task_success = adapter.check_success()  # type: ignore[attr-defined]
         save_protocol_evidence(bool(task_success))
@@ -426,8 +432,8 @@ def run_program(
             termination_reason = "program_error"
         else:
             termination_reason = "program_completed"
-        program_ok = execution.ok and termination_reason != "step_limit"
-        error = execution.error if not execution.ok else None
+        program_ok = full_time or (execution.ok and termination_reason != "step_limit")
+        error = execution.error if not program_ok else None
         close_before_recording()
         recorder.finalize(
             program_ok=program_ok,
@@ -490,7 +496,7 @@ def run_program(
         close_adapter()
     return RunOutcome(
         run_dir=recorder.root,
-        program_ok=bool(execution and execution.ok and termination_reason != "step_limit"),
+        program_ok=program_ok,
         task_success=task_success,
         protocol_success=protocol_success,
         termination_reason=termination_reason,

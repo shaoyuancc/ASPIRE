@@ -75,6 +75,7 @@ The commands below are LIBERO-Pro's. For another benchmark, use the values of it
 | Services | 8114, 8115, 8116 | the same, and 8118 for cuRobo programs; 8114 is not needed with exact masks |
 | Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
 | Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
+| Episodes at once in `run_validation.py` | one | pass `--workers`, with the number that your coordinator found to be fastest |
 | What candidates are ranked by | pass rate | success in whole percent, then throughput, then damage (`docs/station.md`). `evosearch_eval.py` does it |
 | When the search stops | ≥80%, or 5 iterations | 5 iterations. No score solves a task, so no number of percent is a target |
 
@@ -355,7 +356,7 @@ for f in sorted(rdir.rglob("iter_summary.json")):
             continue
         standing = (c.get("rank", [c["pass_rate"]]), c.get("standing", f"{c['pass_rate']:.0%}"))
         best = max(best or standing, standing)
-        if c["candidate"] == "candidate_A":
+        if c["candidate"] == "candidate_A" and f.parent.name == "iter_00":
             baseline = max(baseline or standing, standing)
 
 print(f"Best Evolutionary Search: {best and best[1]}  (seeds 51-65)")

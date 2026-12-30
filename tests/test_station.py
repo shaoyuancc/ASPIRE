@@ -610,6 +610,31 @@ def test_a_failing_program_is_reported_to_the_station(station, tmp_path):
     assert "no block seen" in station.episodes[-1].errors[0]
 
 
+def test_working_until_the_time_is_over_is_no_failure(station, tmp_path):
+    pytest.importorskip("imageio_ffmpeg")
+    station.settings = {"success": False}
+    move = "move_to_joints(get_robot_state().joint_positions['left'] + 0.2, arm='left')"
+    for name, source in {
+        "goes_on": f"for tick in range(3):\n    {move}\n",
+        "stops": f"for tick in range(3):\n    if not {move}.ok:\n        raise ValueError('late')\n",
+    }.items():
+        program = tmp_path / f"{name}.py"
+        program.write_text(source)
+        outcome = run_program(
+            benchmark="station",
+            suite="nudge",
+            task_id=0,
+            seed=1,
+            program_path=program,
+            output_root=tmp_path / name,
+            max_steps=5,
+        )
+        assert outcome.program_ok
+        assert outcome.termination_reason in {"step_limit", "environment_truncated"}
+        assert json.loads((outcome.run_dir / "outcome.json").read_text())["error"] is None
+        assert not any(station.episodes[-1].errors)
+
+
 def test_stepping_keeps_one_pair_of_keyframes_a_second(station, tmp_path):
     pytest.importorskip("imageio_ffmpeg")
     program = tmp_path / "program.py"
@@ -731,3 +756,14 @@ def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatc
         monkeypatch.setattr("sys.argv", ["score", str(tmp_path / "slow"), "--seeds", *seeds])
         assert score.main() == 0
         assert success in capsys.readouterr().out
+
+    # A scene without a result is a failure, with as many tries as the others have
+    lost = tmp_path / "slow/67/r"
+    lost.mkdir(parents=True)
+    (lost / "run.json").write_text("{}")
+    monkeypatch.setattr("sys.argv", ["score", str(tmp_path / "slow"), "--seeds", "51", "67"])
+    assert score.main() == 0
+    line = capsys.readouterr().out
+    assert "success 49.6%, 5.00 per minute" in line
+    assert "1 more without a result" in line
+    assert score.combine([{}, {}])["success_rate"] == 0.0

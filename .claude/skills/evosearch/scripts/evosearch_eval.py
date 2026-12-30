@@ -241,7 +241,9 @@ def standing_of(rows: list[dict], benchmark: str) -> dict:
     if benchmark == "station":
         from cap_harness.station.score import combine, describe, rank, read_run
 
-        score = combine(read_run(Path(row["run_dir"])) if row["run_dir"] else {} for row in rows)
+        score = combine(
+            read_run(Path(row["run_dir"])) if row.get("run_dir") else {} for row in rows
+        )
         return {"rank": rank(score), "standing": describe(score), **score}
     pass_rate = sum(1 for row in rows if row["task_success"]) / len(rows) if rows else 0.0
     return {"rank": [pass_rate], "standing": f"{pass_rate:.0%}"}

@@ -101,6 +101,8 @@ timeout 600 <cap-harness run ...> > "$LOG" 2>&1
 ps aux | grep -c "[c]ap-harness run"        # expect 0 between batches
 ```
 
+On Station an episode can take longer than that: see `docs/station.md`.
+
 If perception suddenly fails across seeds that used to work, check
 `validation-artifacts/service-logs/sam3.log` for `torch.OutOfMemoryError` before touching prompts.
 
