@@ -84,8 +84,9 @@ Everything that depends on the robot is looked up at run time:
   `control_period_s`. The default of `move_to_pose()` and `move_to_joints()` is 120 ticks, and the
   skills pass 200 to 300. That was chosen for 20 ticks per second, where 120 are 6 s. With 50 ticks
   per second they are 2.4 s, and many motions need more: `move_to_pose()` then returns `ok=False`,
-  "planned trajectory exceeds max_steps", and the arm has not moved. So pass the time that you
-  allow, `max_steps=round(6.0 / control_period_s)`, as programs for BEHAVIOR-1K do too.
+  "planned trajectory exceeds max_steps", and the arm has not moved, while `move_to_joints()` stops
+  on the way with "did not converge". So pass the time that you allow,
+  `max_steps=round(6.0 / control_period_s)`, as programs for BEHAVIOR-1K do too.
   The station keeps the arms within their speed and acceleration limits.
 - **Time.** With the setting `clock: paused` the scene waits while a program computes; with
   `clock: running` it does not.
