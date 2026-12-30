@@ -371,6 +371,9 @@ def run_program(
                         if benchmark in {"station", "yam_real"}
                         else {}
                     ),
+                    # The default slows plans down for the simulators of the published benchmarks.
+                    # A station follows the full timing, which cuRobo keeps within its robot's limits.
+                    **({"time_dilation": 1.0} if benchmark == "station" else {}),
                 ),
                 recorder,
                 "curobo",

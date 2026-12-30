@@ -11,6 +11,7 @@ from types import ModuleType
 import numpy as np
 import pytest
 
+from cap_harness import run as run_module
 from cap_harness.api import CapApi
 from cap_harness.contracts import (
     ArmCommand,
@@ -22,6 +23,7 @@ from cap_harness.contracts import (
     Trajectory,
 )
 from cap_harness.errors import ApiError, ErrorCode
+from cap_harness.providers.curobo import CuRoboProvider
 from cap_harness.registry import STATION_PUBLIC_TOOL_NAMES, ToolRegistry
 from cap_harness.run import run_program
 from cap_harness.runtime import ProgramExecutor
@@ -588,6 +590,32 @@ def test_a_recorded_run_has_the_published_files(station, tmp_path):
     assert result == {"success": True, "numbers": {"blocks": 1}}
     assert station.starts[-1]["out"] == str(root / "station")
     assert station.starts[-1]["seconds"] is None
+
+
+def test_curobo_plans_keep_their_full_speed_on_a_station(station, tmp_path, monkeypatch):
+    pytest.importorskip("imageio_ffmpeg")
+    built = []
+
+    def provider(**kwargs):
+        built.append(CuRoboProvider(**kwargs))
+        return built[-1]
+
+    monkeypatch.setattr(run_module, "CuRoboProvider", provider)
+    program = tmp_path / "program.py"
+    program.write_text("result = 1")
+    run_program(
+        benchmark="station",
+        suite="lift_block",
+        task_id=0,
+        seed=51,
+        program_path=program,
+        output_root=tmp_path / "runs",
+    )
+    (curobo,) = built
+    assert curobo._time_dilation(None) == 1.0
+    assert curobo._time_dilation(0.5) == 0.5
+    # The published benchmarks keep the published default
+    assert CuRoboProvider()._time_dilation(None) == 0.4
 
 
 def test_a_failing_program_is_reported_to_the_station(station, tmp_path):

@@ -103,6 +103,9 @@ Everything that depends on the robot is looked up at run time:
   on the way with "did not converge". So pass the time that you allow,
   `max_steps=round(6.0 / control_period_s)`, as programs for BEHAVIOR-1K do too.
   The station keeps the arms within their speed and acceleration limits.
+- **Speed of cuRobo plans.** They keep the timing that cuRobo gives them within the limits of the
+  robot. The other benchmarks stretch them to 40% of that speed.
+  `MotionStrategy(time_dilation_factor=...)`, above 0 and up to 1, slows down a single motion.
 - **Time.** With the setting `clock: paused` the scene waits while a program computes; with
   `clock: running` it does not.
 - **Arms that move independently at once.** `move_synchronized()` moves arms in step. For two
