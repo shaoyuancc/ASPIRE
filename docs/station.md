@@ -119,18 +119,19 @@ labelled with the name of the object. `run.json` says `"segmentation": "exact"`,
 
 **What counts.** A task has many parts. An episode has a success, the share of them that succeeded
 (`cumulative_reward` in `outcome.json`), a throughput and a number of damaged objects;
-`evaluation/station.json` has all counts.
+`evaluation/station.json` has all counts, and each rate if the throughput is the mean of several.
 
 - **A task is never solved.** There is no success rate or throughput that is good enough, so the
   thresholds for pass rates in the skills do not apply. Every task counts as below them: it is
   a task for the evolutionary search and for the rerun sweep, and the search runs all its rounds.
 - `task_success` is true if every part that was tried succeeded. It says nothing about speed, so
   do not choose programs by it.
-- **The better of two programs** is the one with the higher success rate, in whole percent and over
-  the parts of all episodes together. If that is the same, the one with the higher throughput, to
-  two digits. If that is the same too, the one that damages less. `evosearch_eval.py` ranks like
-  this, and `.venv-station/bin/python -m cap_harness.station.score <sweep> <sweep> ...` does it for
-  any folders with runs.
+- **The better of two programs.** Below 99% success it is the one with the higher success rate, over
+  the parts of all episodes together and in whole percent rounded down. If that is the same, or if
+  both reach 99%, it is the one with the higher throughput. Damaged objects have failed already, so
+  damage has no rule of its own; it is only reported. `evosearch_eval.py` ranks like this, and
+  `.venv-station/bin/python -m cap_harness.station.score <sweep> <sweep> ...` does it for any
+  folders with runs.
 
 If the station keeps the result to itself, as when a finished program is scored, `task_success` is
 `null`.

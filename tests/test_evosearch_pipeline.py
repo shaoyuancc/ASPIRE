@@ -281,9 +281,9 @@ def _station_evaluator(tmp_path, monkeypatch, scores, *extra, killed=None):
 
 def test_throughput_decides_between_station_candidates_of_equal_success(tmp_path, monkeypatch):
     scores = {
-        "candidate_A": (0.992, 10.0),
+        "candidate_A": (1.0, 10.0),
         "candidate_B": (0.991, 20.0),
-        "candidate_C": (0.97, 30.0),
+        "candidate_C": (0.989, 30.0),
     }
     _, summary = _station_evaluator(tmp_path, monkeypatch, scores)
     assert summary["best_candidate"] == "candidate_B"

@@ -100,8 +100,8 @@ file has only numbers, so you may read it. This gives yours:
 
   .venv-station/bin/python -m cap_harness.station.score "$VERIFY_DIR/debug/v01"
 
-The better one has the higher success rate, in whole percent; if that is the same, the higher
-throughput; if that is the same too, less damage. Where this template says that at least 4 of 5
+The better one has the higher success rate, in whole percent rounded down; if that is the same, or
+if both reach 99%, the higher throughput. Where this template says that at least 4 of 5
 seeds pass, read that your program is better. In the report, `passes` is then 5 if it is and 0 if
 it is not, and `notes` has both results.
 

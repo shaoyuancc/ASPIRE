@@ -30,8 +30,8 @@ tracked separately in the ``errors`` count. There is no highlight re-run
 stage: cap-harness already records videos, keyframes, and overlays for every
 episode.
 
-Candidates are ranked by pass rate, and on a station by success, throughput and
-damage (``cap_harness.station.score``). ``rank`` in the summary holds this: the
+Candidates are ranked by pass rate, and on a station by success up to
+99%, then throughput (``cap_harness.station.score``). ``rank`` in the summary holds this: the
 larger list is the better candidate. ``standing`` says it in words.
 """
 

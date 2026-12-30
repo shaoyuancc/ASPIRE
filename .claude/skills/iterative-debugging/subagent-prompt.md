@@ -155,8 +155,8 @@ its benchmark: use the cameras of your station instead.
 
 **What counts on a station.** Versions are compared by their results and not by passes. No score
 solves the task. "More passes" and "most passes" in this template mean the version with the higher
-success rate, in whole percent; if that is the same, the one with the higher throughput; if that is
-the same too, the one that damages less. This command does it, the best first, and
+success rate, in whole percent rounded down; if that is the same, or if both reach 99%, the one with
+the higher throughput. Damaged objects have failed already. This command does it, the best first, and
 `evaluation/station.json` of a run has all counts:
 
   .venv-station/bin/python -m cap_harness.station.score "$TASK_DIR"/debug/initial "$TASK_DIR"/debug/attempts/v*

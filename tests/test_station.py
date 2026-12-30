@@ -728,14 +728,16 @@ def test_only_sweeps_play_an_episode_to_the_end_of_its_time(station, monkeypatch
     assert adapter.episode.played_out is True
 
 
-def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatch, capsys):
+def test_sweeps_are_sorted_by_success_and_then_by_throughput(tmp_path, monkeypatch, capsys):
     from cap_harness.station import score
 
     sweeps = {
         "slow": (99.2, 10, 0),
-        "fast": (99.1, 20, 4),
-        "gentle": (99.0, 20.1, 1),
-        "poor": (97, 40, 0),
+        "perfect": (100, 20, 0),
+        "fast": (99.0, 20.1, 1),
+        "almost": (98.9, 40, 0),
+        "poor": (97.0, 40, 0),
+        "same": (97.9, 30, 0),
     }
     for name, (share, speed, damaged) in sweeps.items():
         run = tmp_path / name / "51/r"
@@ -747,7 +749,9 @@ def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatc
     monkeypatch.setattr("sys.argv", ["score", *(str(tmp_path / name) for name in sweeps)])
     assert score.main() == 0
     lines = capsys.readouterr().out.splitlines()
-    assert [Path(line.split(":")[0]).name for line in lines] == ["gentle", "fast", "slow", "poor"]
+    assert [Path(line.split(":")[0]).name for line in lines] == [
+        *("fast", "perfect", "slow", "almost", "poor", "same")
+    ]
 
     # Only some of the scenes
     other = tmp_path / "slow/66/r"

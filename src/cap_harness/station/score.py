@@ -1,4 +1,4 @@
-"""What decides between programs on a station: success, then throughput, then damage.
+"""What decides between programs on a station: success up to 99%, then throughput.
 
     .venv-station/bin/python -m cap_harness.station.score SWEEP [SWEEP ...] [--seeds 51 52 ...]
 
@@ -6,10 +6,10 @@ prints one line for each sweep, the best first. A sweep is a folder with runs, s
 ``--output-root`` of ``run-batch``.
 
 A station's task has many parts, so an episode has a success rate and a throughput, and not only
-a verdict. The better of two programs is the one with the higher success rate, in whole percent
-and counted over the parts of all episodes together. If that is the same, the one with the higher
-throughput, to two digits. If that is the same too, the one that damages less. There is no score
-from which on a task is solved.
+a verdict. The success rate is counted over the parts of all episodes together, in whole percent
+rounded down. Below 99% the program with the higher one is better. If that is the same, or if both
+reach 99%, the one with the higher throughput is. Damaged objects have failed already, so damage
+has no rule of its own and is only reported. There is no score from which on a task is solved.
 """
 
 from __future__ import annotations
@@ -17,11 +17,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterable, Mapping
 import json
+import math
 from pathlib import Path
 import sys
 from typing import Any
 
 KEYS = ("successes", "tries", "throughput", "damaged")
+ENOUGH = 99  # Percent. From here on only the throughput decides
 
 
 def read_run(run_dir: Path) -> dict[str, float]:
@@ -74,11 +76,8 @@ def combine(rows: Iterable[Mapping[str, Any]]) -> dict[str, float]:
 
 def rank(score: Mapping[str, float]) -> list[float]:
     """The larger list is the better program."""
-    return [
-        float(round(100 * score["success_rate"])),
-        float(f"{score['throughput']:.2g}"),
-        -score["damaged"],
-    ]
+    percent = math.floor(100 * score["success_rate"] + 1e-6)  # 0.29 * 100 is a little below 29
+    return [float(min(percent, ENOUGH)), score["throughput"]]
 
 
 def describe(score: Mapping[str, float]) -> str:

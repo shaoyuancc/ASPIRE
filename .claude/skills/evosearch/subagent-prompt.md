@@ -76,7 +76,7 @@ The commands below are LIBERO-Pro's. For another benchmark, use the values of it
 | Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
 | Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
 | Episodes at once in `run_validation.py` | one | pass `--workers`, with the number that your coordinator found to be fastest |
-| What candidates are ranked by | pass rate | success in whole percent, then throughput, then damage (`docs/station.md`). `evosearch_eval.py` does it |
+| What candidates are ranked by | pass rate | success up to 99%, in whole percent rounded down, then throughput (`docs/station.md`). `evosearch_eval.py` does it |
 | When the search stops | ≥80%, or 5 iterations | 5 iterations. No score solves a task, so no number of percent is a target |
 
 On Station, read `docs/station.md` before writing a candidate: arm names, cameras, grippers, limits
