@@ -25,7 +25,7 @@ The name of the task, its length in control ticks and its words:
 .venv-station/bin/python -c "
 from cap_harness.station.registry import StationTaskRegistry
 for task in StationTaskRegistry().enumerate_tasks():
-    print(task.task_name, task.horizon, task.language)
+    print(task.task_name, task.horizon, task.goal_success, task.goal_throughput, task.language)
 "
 ```
 
@@ -40,6 +40,10 @@ The suite is the name of the task and the task id is always 0:
 The step limit is the length of the task. `--init-mode` is `saved`, and a seed is always the same
 scene. `--camera-width` and `--camera-height` have no effect, because the station fixes the size of
 its images; `run.json` records the true one.
+
+When a program ends, the scene goes on to the end of the episode with a robot that stands still,
+because what is left undone counts. So give programs that only look, or that test one motion, a
+small `--max-steps`.
 
 After the last step every motion fails with `run reached max_steps=...`, `timestamp_s` stands still
 and the program goes on. A loop that does not look at the result of its motions, or that waits for a
@@ -76,9 +80,13 @@ Everything that depends on the robot is looked up at run time:
   `Trajectory` and `SynchronizedTrajectory`.
 - **Gripper.** 0 to 1 is the opening as a share of the largest one, and the jaws hold any opening.
   Exactly 0 closes with the largest force the gripper has.
-- **Ticks.** `max_steps` counts control ticks. The defaults of `move_to_pose()` and
-  `move_to_joints()` (120) were chosen for 20 Hz; at a higher rate they are a shorter time, so
-  pass a larger `max_steps`. The station keeps the arms within their speed and acceleration limits.
+- **`max_steps` of a motion** is the longest that it may take, in control ticks. A tick lasts
+  `control_period_s`. The default of `move_to_pose()` and `move_to_joints()` is 120 ticks, and the
+  skills pass 200 to 300. That was chosen for 20 ticks per second, where 120 are 6 s. With 50 ticks
+  per second they are 2.4 s, and many motions need more: `move_to_pose()` then returns `ok=False`,
+  "planned trajectory exceeds max_steps", and the arm has not moved. So pass the time that you
+  allow, `max_steps=round(6.0 / control_period_s)`, as programs for BEHAVIOR-1K do too.
+  The station keeps the arms within their speed and acceleration limits.
 - **Time.** With the setting `clock: paused` the scene waits while a program computes; with
   `clock: running` it does not.
 - **Arms that move independently at once.** `move_synchronized()` moves arms in step. For two
@@ -93,10 +101,21 @@ exact masks from the station instead: same types, score 1, largest first, not li
 labelled with the name of the object. `run.json` says `"segmentation": "exact"`, overlays are named
 `exact-*.png`, and port 8114 is not needed. Depth, geometry, grasps and motion stay the same.
 
-**Success.** A task has many parts, and its success is the share of them that succeeded.
-`task_success` is true only if all did; the share is `cumulative_reward` in `outcome.json`, and
-`evaluation/station.json` has all counts. If the station keeps the result to itself, as when a
-finished program is scored, `task_success` is `null`.
+**What counts.** A task has many parts. An episode has a success, the share of them that succeeded
+(`cumulative_reward` in `outcome.json`), a throughput and a number of damaged objects;
+`evaluation/station.json` has all counts.
+
+- **An episode passes** (`task_success`) if it reaches the goal of the task for success and for
+  throughput. The goal is in the list of tasks above (`task.goal_success`,
+  `task.goal_throughput`). Pass rates and their thresholds work as for every benchmark.
+- **The better of two programs** is the one with the higher success rate, in whole percent and over
+  the parts of all episodes together. If that is the same, the one with the higher throughput, to
+  two digits. If that is the same too, the one that damages less. `evosearch_eval.py` ranks like
+  this, and `.venv-station/bin/python -m cap_harness.station.score <sweep> <sweep> ...` does it for
+  any folders with runs.
+
+If the station keeps the result to itself, as when a finished program is scored, `task_success` is
+`null`.
 
 Limits: at least one arm and one camera with colour and depth, no functions for bases, lifts or
 hands with fingers, one position command for each joint of an arm, and all arms of a station in one

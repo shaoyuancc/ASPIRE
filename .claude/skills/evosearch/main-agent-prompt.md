@@ -199,7 +199,8 @@ Subagents stop Stage 1 when:
 - **5 iterations** completed → **max iterations**
 - Best improvement < **5pp** for 2 consecutive iterations → **plateau**
 
-For Station these are percentages of the `score` in `iter_summary.json`: the mean
-share of the task's parts that succeeded.
+For Station, 80% is the share of episodes that pass: those that reach the goal of the task for
+success and for throughput. An improvement counts for the plateau if success (over the parts of
+all episodes) rises by 5pp or throughput by 5%, because at the start no episode passes yet.
 
 If Stage 1 is BLOCKED: subagent skips Stage 2 and returns immediately.

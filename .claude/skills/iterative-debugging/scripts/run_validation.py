@@ -271,17 +271,19 @@ def read_seed_outcome(run_dir: Path, benchmark: str = "") -> dict | None:
         "run_dir": str(run_dir),
     }
     if benchmark == "station":
-        # The share of a task's parts that succeeded, because all of them seldom do.
-        trial["cumulative_reward"] = float(outcome.get("cumulative_reward") or 0.0)
+        from cap_harness.station.score import read_run
+
+        trial.update(read_run(run_dir))
     return trial
 
 
-def mean_reward(manifest: dict) -> float | None:
-    """Mean share of success over a station's trials; None for the other benchmarks."""
-    rewards = [row.get("cumulative_reward") for row in manifest["results"].values()]
-    if not rewards or None in rewards:
-        return None
-    return round(sum(rewards) / len(rewards), 6)
+def station_score(manifest: dict) -> dict[str, float]:
+    """Success, throughput and damage over a station's trials; empty for the other benchmarks."""
+    if manifest.get("identity", {}).get("benchmark") != "station":
+        return {}
+    from cap_harness.station.score import combine
+
+    return combine(manifest["results"].values())
 
 
 def find_run_dir(log_text: str, results_base: Path, seed: int) -> Path | None:
@@ -494,9 +496,8 @@ def finish(
     manifest["pass_rate"] = (
         round(manifest["passes"] / manifest["trials"], 6) if manifest["trials"] else 0.0
     )
-    reward = mean_reward(manifest)
-    if reward is not None:
-        manifest["mean_reward"] = reward
+    score = station_score(manifest)
+    manifest.update(score)
     manifest["status"] = "complete" if manifest["trials"] == len(seeds) else "partial"
     manifest["updated_at"] = now()
     write_json_atomic(manifest_path, manifest)
@@ -520,7 +521,7 @@ def finish(
         )
     print(
         f"run={manifest['run_id']} status={manifest['status']} passes={manifest['passes']}/"
-        f"{manifest['trials']}{'' if reward is None else f' mean_reward={reward:.1%}'} "
+        f"{manifest['trials']}{''.join(f' {key}={value:.4g}' for key, value in score.items())} "
         f"manifest={manifest_path}"
     )
     return 1 if missing_artifacts or manifest["status"] != "complete" else 0
@@ -528,6 +529,8 @@ def finish(
 
 def main() -> int:
     args = parse_args()
+    if args.benchmark == "station":
+        import cap_harness.station.score  # noqa: F401  # The wrong Python stops here, not after a trial
     if args.init_mode is None:
         args.init_mode = "seeded" if args.benchmark == "libero-pro" else "saved"
     if args.workers < 1:

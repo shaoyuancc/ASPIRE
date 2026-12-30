@@ -227,15 +227,16 @@ def main() -> None:
         print(f"\nLeaderboard ({iter_dir}):")
         for candidate in sorted(
             summary["candidates"],
-            key=lambda c: (c.get("screened_out", False), -c.get("score", c["pass_rate"])),
+            key=lambda c: (not c.get("screened_out"), c.get("rank", [c["pass_rate"]])),
+            reverse=True,
         ):
+            standing = candidate.get("standing", f"{candidate['pass_rate']:.1%}")
             print(
-                f"  {candidate['candidate']:<22} {candidate.get('score', candidate['pass_rate']):.1%}  "
-                f"errors={candidate['errors']}"
+                f"  {candidate['candidate']:<22} {standing}  "
+                f"errors={candidate['errors']}  passes={candidate['pass_count']}/{candidate['trials']}"
             )
-        print(
-            f"  Winner: {summary['best_candidate']} ({summary.get('best_score', summary['best_pass_rate']):.1%})"
-        )
+        standing = summary.get("best_standing", f"{summary['best_pass_rate']:.1%}")
+        print(f"  Winner: {summary['best_candidate']} ({standing})")
         return
 
     if args.candidate:

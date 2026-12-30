@@ -30,9 +30,9 @@ tracked separately in the ``errors`` count. There is no highlight re-run
 stage: cap-harness already records videos, keyframes, and overlays for every
 episode.
 
-Candidates are ranked by ``score``, which is the pass rate. On a station it is the
-mean reward, the share of the task's parts that succeeded, because all of them
-seldom do.
+Candidates are ranked by pass rate, and on a station by success, throughput and
+damage (``cap_harness.station.score``). ``rank`` in the summary holds this: the
+larger list is the better candidate. ``standing`` says it in words.
 """
 
 # This is a standalone CLI script; progress/status is reported to stdout by design.
@@ -236,27 +236,32 @@ def trial_record(seed: int, outcome: dict | None, exit_code: int | None) -> dict
     }
 
 
-def score_of(rows: list[dict], benchmark: str) -> float:
-    """What candidates are ranked by, over the trials in ``rows``."""
-    if not rows:
-        return 0.0
+def standing_of(rows: list[dict], benchmark: str) -> dict:
+    """What a candidate is ranked by, over the trials in ``rows``, and the same in words."""
     if benchmark == "station":
-        return sum(float(row.get("cumulative_reward") or 0.0) for row in rows) / len(rows)
-    return sum(1 for row in rows if row["task_success"]) / len(rows)
+        from cap_harness.station.score import combine, describe, rank, read_run
+
+        score = combine(read_run(Path(row["run_dir"])) if row["run_dir"] else {} for row in rows)
+        return {"rank": rank(score), "standing": describe(score), **score}
+    pass_rate = sum(1 for row in rows if row["task_success"]) / len(rows) if rows else 0.0
+    return {"rank": [pass_rate], "standing": f"{pass_rate:.0%}"}
 
 
 def survivors(results: dict[str, dict[int, dict]], keep: int, benchmark: str) -> list[str]:
     """The best ``keep`` candidates of a screening; fewer crashes, then the name, break ties."""
 
-    def rank(name: str) -> tuple[float, int, str]:
+    def rank(name: str) -> tuple[list[float], int, str]:
         rows = list(results[name].values())
-        return -score_of(rows, benchmark), sum(row["error"] for row in rows), name
+        best_first = [-value for value in standing_of(rows, benchmark)["rank"]]
+        return best_first, sum(row["error"] for row in rows), name
 
     return sorted(results, key=rank)[:keep]
 
 
 def main() -> int:
     args = parse_args()
+    if args.benchmark == "station":
+        import cap_harness.station.score  # noqa: F401  # The wrong Python stops here, not after all trials
     if args.init_mode != "saved" and args.benchmark != "libero-pro":
         raise SystemExit(
             "init_mode 'seeded' is only supported for the libero-pro benchmark; "
@@ -404,7 +409,7 @@ def main() -> int:
             "trials": len(rows),
             "pass_count": passes,
             "pass_rate": round(passes / len(rows), 6) if rows else 0.0,
-            "score": round(score_of(rows, args.benchmark), 6),
+            **standing_of(rows, args.benchmark),
             "screened_out": name in screened_out,
             "mean_reward": round(sum(rewards) / len(rewards), 6) if rewards else None,
             "errors": errors,
@@ -415,10 +420,10 @@ def main() -> int:
             json.dumps(candidate_summary, indent=2) + "\n"
         )
 
-    # Candidates that were screened out ran on fewer seeds, so their score is no match.
+    # Candidates that were screened out ran on fewer seeds, so their numbers are no match.
     best = max(
         (c for c in summary_candidates if not c["screened_out"]),
-        key=lambda c: (c["score"], -c["errors"]),
+        key=lambda c: (c["rank"], -c["errors"]),
     )
     summary = {
         "benchmark": args.benchmark,
@@ -429,18 +434,20 @@ def main() -> int:
         "candidates": summary_candidates,
         "best_candidate": best["candidate"],
         "best_pass_rate": best["pass_rate"],
-        "best_score": best["score"],
+        "best_standing": best["standing"],
     }
     (iter_dir / "iter_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     print(f"\nLeaderboard ({iter_dir}):")
-    for candidate in sorted(summary_candidates, key=lambda c: (c["screened_out"], -c["score"])):
+    for candidate in sorted(
+        summary_candidates, key=lambda c: (not c["screened_out"], c["rank"]), reverse=True
+    ):
         print(
-            f"  {candidate['candidate']:<22} {candidate['score']:.0%}  "
+            f"  {candidate['candidate']:<22} {candidate['standing']}  "
             f"errors={candidate['errors']}  passes={candidate['pass_count']}/{candidate['trials']}"
             f"{'  (screened out)' if candidate['screened_out'] else ''}"
         )
-    print(f"  Best: {summary['best_candidate']} ({summary['best_score']:.0%})")
+    print(f"  Best: {summary['best_candidate']} ({summary['best_standing']})")
     incomplete = any(
         len([seed for seed in seeds if seed in results[name]]) != len(seeds)
         for name in candidates

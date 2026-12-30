@@ -151,10 +151,18 @@ the control rate from `station.get_controller_metadata()`, and the frame from
 `get_robot_state().base_frame`. If the task context lists `held_parts`, no function moves those
 parts. `docs/station.md` says which key holds what, and how step limits
 and hand-built commands differ. A camera name in the examples of the skill library is the one of
-its benchmark: use the cameras of your station instead. On a station
-the measure is the share of the task's parts that succeeded (`cumulative_reward` in
-`outcome.json`, details in `evaluation/station.json`): use the mean share where this template
-counts passed seeds.
+its benchmark: use the cameras of your station instead.
+
+**What counts on a station.** An episode passes if it reaches the goal of the task for success and
+for throughput. Two versions are compared by more than their passes: "more passes" and "most
+passes" in this template mean the version with the higher success rate, in whole percent; if that
+is the same, the one with the higher throughput; if that is the same too, the one that damages
+less. This command does it, the best first, and `evaluation/station.json` of a run has all counts:
+
+  .venv-station/bin/python -m cap_harness.station.score "$TASK_DIR"/debug/initial "$TASK_DIR"/debug/attempts/v*
+
+One episode has many parts and can show several failure modes at once, so group the failed parts
+and not only the failed seeds. Low throughput is a failure mode too.
 
 **venv:** run `cap-harness` as `$CAP_HARNESS` (see Benchmark Profiles below). Never repair the
 pinned environment with ad hoc dependency upgrades.

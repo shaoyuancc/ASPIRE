@@ -585,8 +585,10 @@ and an explicit reduced count remains supported). The script runs each seed with
 and records an immutable manifest under
 `$RUN_ROOT/$BENCHMARK/$SUITE/task_$TASK_ID/validation/runs/<run_id>/` (videos, rollout results,
 and per-seed logs included). Freeze the selected policy throughout evaluation.
-For Station, run the script with `.venv-station/bin/python`; the manifest also has `mean_reward`,
-the mean share of the task's parts that succeeded. Use it wherever this guide compares a pass rate.
+For Station, run the script with `.venv-station/bin/python`; the manifest also has
+`success_rate`, `throughput` and `damaged`. An episode passes if it reaches the goal of the task for
+success and for throughput, so pass rates and thresholds in this guide hold as they are. Which of two
+programs is better, `docs/station.md` says.
 Never send evaluation failures back for development tuning. Disclose any reuse of
 a previously exercised evaluation partition. Regenerate progress after it finishes.
 A task is `done` only with all `$HELDOUT_COUNT` held-out results on disk.

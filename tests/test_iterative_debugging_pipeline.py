@@ -109,12 +109,17 @@ def test_validation_retains_simulator_log_diagnostics(tmp_path):
     assert trial["process_exit_code"] == 1
 
 
-def test_validation_of_a_station_reports_the_mean_share_of_success(tmp_path):
+def test_validation_of_a_station_reports_success_throughput_and_damage(tmp_path):
     validation = load_script("run_validation")
     manifest = {"identity": {"benchmark": "station"}, "results": {}}
-    for seed, share in ((1, 0.5), (2, 1.0)):
+    for seed, share, tries in ((1, 0.5, 30), (2, 1.0, 10)):
         run_dir = tmp_path / str(seed)
-        run_dir.mkdir()
+        (run_dir / "evaluation").mkdir(parents=True)
+        (run_dir / "evaluation/station.json").write_text(
+            json.dumps(
+                {"successes": share * tries, "tries": tries, "throughput": seed, "damaged": 1}
+            )
+        )
         (run_dir / "outcome.json").write_text(
             json.dumps({"program_ok": True, "task_success": share == 1, "cumulative_reward": share})
         )
@@ -122,9 +127,14 @@ def test_validation_of_a_station_reports_the_mean_share_of_success(tmp_path):
             manifest, tmp_path / "manifest.json", seed=seed, run_dir=run_dir, exit_code=0
         )
     assert manifest["passes"] == 1
-    assert validation.mean_reward(manifest) == 0.75
+    # Counted over the parts of both episodes together: 25 of 40.
+    assert validation.station_score(manifest) == {
+        "success_rate": 0.625,
+        "throughput": 1.5,
+        "damaged": 1.0,
+    }
     # The published benchmarks keep the published manifest.
-    assert validation.mean_reward({"results": {"1": {"task_success": True}}}) is None
+    assert validation.station_score({"results": {"1": {"task_success": True}}}) == {}
 
 
 def test_generated_code_prompts_enforce_non_privileged_provenance_gate():
@@ -568,6 +578,8 @@ def test_scene_snapshot_gripper_or_fixed_tool_in_sandbox(benchmark, grippers):
         assert list(command.target) == state.joint_positions["primary"]
         assert command.gripper_position is None
         assert calls[0].embodiment == "robosuite"
+
+
 def test_codex_entry_points_are_pointers_not_copies() -> None:
     """`.codex` registers the skills for another harness; `.claude` owns the pipeline.
 

@@ -256,10 +256,13 @@ def _station_evaluator(tmp_path, monkeypatch, scores, *extra):
                 {"benchmark": "station", "init_mode": option["--init-mode"], "capture": capture}
             )
         )
+        share, speed = scores[name] if isinstance(scores[name], tuple) else (scores[name], 1.0)
+        (run_dir / "evaluation").mkdir()
+        (run_dir / "evaluation/station.json").write_text(
+            json.dumps({"successes": 1000 * share, "tries": 1000, "throughput": speed})
+        )
         (run_dir / "outcome.json").write_text(
-            json.dumps(
-                {"program_ok": True, "task_success": False, "cumulative_reward": scores[name]}
-            )
+            json.dumps({"program_ok": True, "task_success": False, "cumulative_reward": share})
         )
         return SimpleNamespace(returncode=0)
 
@@ -274,13 +277,24 @@ def _station_evaluator(tmp_path, monkeypatch, scores, *extra):
     return asked, json.loads((iter_dir / "iter_summary.json").read_text())
 
 
+def test_throughput_decides_between_station_candidates_of_equal_success(tmp_path, monkeypatch):
+    scores = {
+        "candidate_A": (0.992, 10.0),
+        "candidate_B": (0.991, 20.0),
+        "candidate_C": (0.97, 30.0),
+    }
+    _, summary = _station_evaluator(tmp_path, monkeypatch, scores)
+    assert summary["best_candidate"] == "candidate_B"
+    assert summary["best_standing"] == "success 99.1%, 20.00 per minute, 0.0 damaged"
+
+
 def test_station_candidates_are_ranked_by_their_share_and_never_run_twice(tmp_path, monkeypatch):
     scores = {"candidate_A": 0.2, "candidate_B": 0.6}
     asked, summary = _station_evaluator(tmp_path, monkeypatch, scores)
     assert len(asked) == 30
     assert summary["init_mode"] == "saved"
     assert (summary["best_candidate"], summary["best_pass_rate"]) == ("candidate_B", 0.0)
-    assert summary["best_score"] == pytest.approx(0.6)
+    assert summary["best_standing"].startswith("success 60.0%")
 
     again, _ = _station_evaluator(tmp_path, monkeypatch, scores)
     assert again == []

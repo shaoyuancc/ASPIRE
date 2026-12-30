@@ -27,6 +27,9 @@ class StationTaskMetadata:
     seconds: float
     control_dt: float
     counts: bool = False
+    goal_success: float = 1.0
+    """The share of the task's parts that must succeed for an episode to pass."""
+    goal_throughput: float = 0.0
     task_id: int = 0
     family: str = "station"
 
@@ -52,6 +55,7 @@ class StationTaskMetadata:
         return {
             "counts": self.counts,
             "family": self.family,
+            "goal": {"success": self.goal_success, "throughput": self.goal_throughput},
             "horizon": self.horizon,
             "language": self.language,
             "seconds": self.seconds,
@@ -88,6 +92,7 @@ class StationTaskRegistry:
                 seconds=float(task["seconds"]),
                 control_dt=float(task["control_dt"]),
                 counts=bool(task.get("counts")),
+                **{f"goal_{key}": float(value) for key, value in task.get("goal", {}).items()},
             )
             for task in self.station.tasks()
         }

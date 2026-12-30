@@ -680,3 +680,42 @@ def test_real_server_reaches_a_joint_target_and_keeps_its_frames():
         assert set(api.get_observation().cameras) == set(adapter.camera_names)
     finally:
         adapter.close()
+
+
+@pytest.mark.parametrize(
+    ("success", "throughput", "passes"), [(0.8, 26, True), (0.79, 30, False), (1.0, 25.9, False)]
+)
+def test_an_episode_passes_at_the_goal_for_success_and_throughput(
+    station, monkeypatch, success, throughput, passes
+):
+    offered = [
+        {**task, "goal": {"success": 0.8, "throughput": 26}} for task in FakeStation().tasks()
+    ]
+    monkeypatch.setattr(FakeStation, "tasks", lambda self: offered)
+    adapter = _adapter(station)
+    result = {"success": success, "throughput": throughput}
+    monkeypatch.setattr(adapter.episode, "finish", lambda error=None: result)
+    assert adapter.check_success() is passes
+    assert adapter.metadata.to_manifest_record()["goal"] == {"success": 0.8, "throughput": 26.0}
+
+
+def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatch, capsys):
+    from cap_harness.station import score
+
+    sweeps = {
+        "slow": (99.2, 10, 0),
+        "fast": (99.1, 20, 4),
+        "gentle": (99.0, 20.1, 1),
+        "poor": (97, 40, 0),
+    }
+    for name, (share, speed, damaged) in sweeps.items():
+        run = tmp_path / name / "51/r"
+        (run / "evaluation").mkdir(parents=True)
+        (run / "outcome.json").write_text(json.dumps({"program_ok": True, "task_success": False}))
+        (run / "evaluation/station.json").write_text(
+            json.dumps({"successes": share, "tries": 100, "throughput": speed, "damaged": damaged})
+        )
+    monkeypatch.setattr("sys.argv", ["score", *(str(tmp_path / name) for name in sweeps)])
+    assert score.main() == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [Path(line.split(":")[0]).name for line in lines] == ["gentle", "fast", "slow", "poor"]

@@ -1,0 +1,99 @@
+"""What decides between programs on a station: success, then throughput, then damage.
+
+    .venv-station/bin/python -m cap_harness.station.score SWEEP [SWEEP ...]
+
+prints one line for each sweep, the best first. A sweep is a folder with runs, such as the
+``--output-root`` of ``run-batch``.
+
+A station's task has many parts, so an episode has a success rate and a throughput, and not only
+a verdict. Two questions have two answers:
+
+- Is the task solved? An episode passes (``task_success``) if it reaches the goal that the station
+  states for success and for throughput. Pass rates and their thresholds then mean what they mean
+  on every benchmark.
+- Which of two programs is better? The one with the higher success rate, in whole percent and
+  counted over the parts of all episodes together. If that is the same, the one with the higher
+  throughput, to two digits. If that is the same too, the one that damages less.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections.abc import Iterable, Mapping
+import json
+from pathlib import Path
+from typing import Any
+
+KEYS = ("successes", "tries", "throughput", "damaged")
+
+
+def read_run(run_dir: Path) -> dict[str, float]:
+    """What the station counted in one run; zeros if the run left no result."""
+    path = run_dir / "evaluation/station.json"
+    try:
+        result = json.loads(path.read_text())
+    except (OSError, ValueError):
+        result = {}
+    # A station without parts to count says only yes or no.
+    success = float(result.get("success") or 0.0)
+    tries = result.get("tries", 1)
+    return {
+        "successes": float(result.get("successes", success * tries)),
+        "tries": float(tries),
+        "throughput": float(result.get("throughput") or 0.0),
+        "damaged": float(result.get("damaged") or 0.0),
+    }
+
+
+def combine(rows: Iterable[Mapping[str, Any]]) -> dict[str, float]:
+    """Success over the parts of all episodes together; means per episode for the rest."""
+    kept = [{key: float(row.get(key) or 0.0) for key in KEYS} for row in rows]
+    episodes = max(1, len(kept))
+    return {
+        "success_rate": round(
+            sum(row["successes"] for row in kept) / max(1.0, sum(row["tries"] for row in kept)), 6
+        ),
+        "throughput": round(sum(row["throughput"] for row in kept) / episodes, 6),
+        "damaged": round(sum(row["damaged"] for row in kept) / episodes, 6),
+    }
+
+
+def rank(score: Mapping[str, float]) -> list[float]:
+    """The larger list is the better program."""
+    return [
+        float(round(100 * score["success_rate"])),
+        float(f"{score['throughput']:.2g}"),
+        -score["damaged"],
+    ]
+
+
+def describe(score: Mapping[str, float]) -> str:
+    return (
+        f"success {score['success_rate']:.1%}, {score['throughput']:.2f} per minute, "
+        f"{score['damaged']:.1f} damaged"
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("sweeps", type=Path, nargs="+")
+    sweeps = []
+    for sweep in parser.parse_args().sweeps:
+        outcomes = sorted(sweep.rglob("outcome.json"))
+        if not outcomes:
+            raise SystemExit(f"no finished runs in {sweep}")
+        verdicts = [json.loads(path.read_text()) for path in outcomes]
+        passes = sum(bool(verdict.get("task_success")) for verdict in verdicts)
+        errors = sum(not verdict.get("program_ok") for verdict in verdicts)
+        score = combine(read_run(path.parent) for path in outcomes)
+        note = f"{passes}/{len(outcomes)} passed, {errors} program errors"
+        sweeps.append((rank(score), f"{sweep}: {describe(score)}, {note}"))
+    for _, line in sorted(sweeps, key=lambda item: item[0], reverse=True):
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

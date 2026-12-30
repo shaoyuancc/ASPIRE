@@ -75,7 +75,8 @@ The commands below are LIBERO-Pro's. For another benchmark, use the values of it
 | Services | 8114, 8115, 8116 | the same, and 8118 for cuRobo programs; 8114 is not needed with exact masks |
 | Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
 | Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
-| What candidates are ranked by | pass rate | `score`: the mean share of the task's parts that succeeded |
+| What candidates are ranked by | pass rate | success in whole percent, then throughput, then damage (`docs/station.md`). `evosearch_eval.py` does it |
+| When an episode passes | the task is solved | it reaches the goal of the task for success and for throughput |
 
 On Station, read `docs/station.md` before writing a candidate: arm names, cameras, grippers, limits
 and the control rate come from `station.get_controller_metadata()`. If the task context lists
@@ -293,6 +294,9 @@ python3 .claude/skills/evosearch/scripts/analyze_evosearch_traces.py --iter-dir 
 - Best candidate ≥ **80%** on seeds 51–65 → **SOLVED**
 - **5 iterations** completed
 
+On Station, 80% is the share of episodes that pass, as everywhere. The best candidate is the first
+of the leaderboard.
+
 **When progress stalls:** Do NOT stop early just because recent iterations showed small gains.
 Use the remaining iteration budget to explore structurally new approaches — different grasp
 strategies, different localization methods, different motion primitives. A plateau on the
@@ -344,19 +348,19 @@ import json, sys
 from pathlib import Path
 
 rdir = Path(sys.argv[1])
-baseline, best_rate = 0.0, 0.0
+baseline, best = None, None
 for f in sorted(rdir.rglob("iter_summary.json")):
     for c in json.loads(f.read_text()).get("candidates", []):
         if c.get("screened_out"):  # ran on fewer seeds
             continue
-        rate = c.get("score", c["pass_rate"])
-        best_rate = max(best_rate, rate)
+        standing = (c.get("rank", [c["pass_rate"]]), c.get("standing", f"{c['pass_rate']:.0%}"))
+        best = max(best or standing, standing)
         if c["candidate"] == "candidate_A":
-            baseline = max(baseline, rate)
+            baseline = max(baseline or standing, standing)
 
-print(f"Best Evolutionary Search: {best_rate:.0%}  (seeds 51-65)")
-print(f"Baseline fix_code.py:     {baseline:.0%}  (candidate_A verbatim)")
-sys.exit(0 if best_rate > baseline else 1)
+print(f"Best Evolutionary Search: {best and best[1]}  (seeds 51-65)")
+print(f"Baseline fix_code.py:     {baseline and baseline[1]}  (candidate_A verbatim)")
+sys.exit(0 if best and (baseline is None or best[0] > baseline[0]) else 1)
 PYEOF
 
 if [ $? -ne 0 ]; then

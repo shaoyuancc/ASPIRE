@@ -503,9 +503,10 @@ python3 .claude/skills/evosearch/scripts/analyze_evosearch_traces.py --iter-dir 
 ### Manual inspection
 
 **iter_summary.json schema** — each entry in `candidates` has: `candidate`, `code_path`,
-`trials`, `pass_count`, `pass_rate`, `score`, `screened_out`, `mean_reward`, `errors`,
-`trial_results`. Top-level keys: `best_candidate`, `best_pass_rate`, `best_score`, `trial_seeds`.
-`score` ranks the candidates: the pass rate, and on Station the mean share of success.
+`trials`, `pass_count`, `pass_rate`, `rank`, `standing`, `screened_out`, `mean_reward`, `errors`,
+`trial_results`. Top-level keys: `best_candidate`, `best_pass_rate`, `best_standing`, `trial_seeds`.
+`rank` orders the candidates: by pass rate, and on Station by success, throughput and damage.
+`standing` says the same in words.
 
 ### Key signals in the recorded artifacts:
 

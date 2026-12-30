@@ -479,12 +479,13 @@ class StationAdapter(RobosuiteAdapter):
         return bases.min(axis=0) - REACH_M, bases.max(axis=0) + REACH_M
 
     def check_success(self) -> bool | None:
-        """End the episode and return whether the task was solved, as the server judged it.
+        """End the episode and return whether it reached the goal of the task.
 
         None if the server keeps the result to itself, as when a finished program is scored.
 
-        ``success`` is the share of the task's parts that succeeded, or a yes or no. The task is
-        solved only if all of them did; the share itself becomes the reward of the run.
+        The server says what succeeded, as a share of the task's parts or a yes or no, and how fast
+        it went. Its list of tasks says how much of both is the goal; without one, everything must
+        succeed. The share itself becomes the reward of the run.
         """
         if self.result is None:
             self.result = MappingProxyType(dict(self.episode.finish(self.program_error) or {}))
@@ -492,7 +493,12 @@ class StationAdapter(RobosuiteAdapter):
             if callable(save):
                 save(self.result)
         success = self.result.get("success")
-        return None if success is None else float(success) >= 1.0
+        if success is None:
+            return None
+        return (
+            float(success) >= self.metadata.goal_success
+            and float(self.result.get("throughput") or 0.0) >= self.metadata.goal_throughput
+        )
 
     def get_task_metadata(self) -> Mapping[str, object]:
         """The task as the station describes it."""
