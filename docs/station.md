@@ -41,9 +41,12 @@ The step limit is the length of the task. `--init-mode` is `saved`, and a seed i
 scene. `--camera-width` and `--camera-height` have no effect, because the station fixes the size of
 its images; `run.json` records the true one.
 
-When a program ends, the scene goes on to the end of the episode with a robot that stands still,
-because what is left undone counts. So give programs that only look, or that test one motion, a
-small `--max-steps`.
+When a program ends before the time is over, `run` ends the episode at once, so a program that only
+looks or tests one motion costs no more than that. `run-batch`, `evosearch_eval.py` and
+`run_validation.py` compare programs. They let the scene go on to the end of the time while the robot
+stands still, as the final scoring does, because what is left undone counts: cups that go by on a
+belt are missed, for example. With `STATION_PLAY_OUT=1` in the environment `run` does this too, and
+with `STATION_PLAY_OUT=0` `run-batch` does not.
 
 After the last step every motion fails with `run reached max_steps=...`, `timestamp_s` stands still
 and the program goes on. A loop that does not look at the result of its motions, or that waits for a
@@ -144,5 +147,5 @@ differences:
   still a call in `trace/`, so prefer a trajectory or a motion function where one will do.
 - `episode/reset.json` contains the description of the task from the server.
 
-If a program ends with an error, the station ends the episode at that moment and counts it as
-failed. If it ends without one, the scene goes on as the station's rules for the task say.
+If a program ends with an error, the station ends the episode at that moment and records it as
+stopped; what was done until then counts. If it ends without one, see "Setup" above.

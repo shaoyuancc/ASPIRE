@@ -343,6 +343,7 @@ def main() -> int:
                 # renders every episode on physical GPU 0 no matter which GPU was assigned.
                 MUJOCO_EGL_DEVICE_ID=str(gpu),
                 TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD="1",
+                STATION_PLAY_OUT="1",  # A station plays every candidate to the end of the time
             )
             with log_path.open("w") as log:
                 process = subprocess.run(

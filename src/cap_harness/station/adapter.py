@@ -16,6 +16,7 @@ task context names them.
 from __future__ import annotations
 
 from collections.abc import Mapping
+import os
 from types import MappingProxyType
 from typing import Any
 
@@ -488,7 +489,9 @@ class StationAdapter(RobosuiteAdapter):
         succeed. The share itself becomes the reward of the run.
         """
         if self.result is None:
-            self.result = MappingProxyType(dict(self.episode.finish(self.program_error) or {}))
+            play_out = os.environ.get("STATION_PLAY_OUT", "0") != "0"
+            result = self.episode.finish(self.program_error, play_out=play_out)
+            self.result = MappingProxyType(dict(result or {}))
             save = getattr(self._run_observer, "save_station_result", None)
             if callable(save):
                 save(self.result)

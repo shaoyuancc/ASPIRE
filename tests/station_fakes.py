@@ -243,8 +243,9 @@ class FakeEpisode:
             )
         return found
 
-    def finish(self, error=None):
+    def finish(self, error=None, play_out=False):
         if self.result is None:
+            self.played_out = play_out
             self.errors.append(error)
             self.result, self.done = {"success": self.success, "numbers": {"blocks": 1}}, True
         return self.result

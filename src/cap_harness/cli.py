@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any
@@ -417,6 +418,8 @@ def _run_command(args: argparse.Namespace) -> int:
 
 
 def _run_batch_command(args: argparse.Namespace) -> int:
+    if args.benchmark == "station":  # Sweeps compare programs, so what is left undone must count
+        os.environ.setdefault("STATION_PLAY_OUT", "1")
     import time
 
     from cap_harness.batch import parse_seed_arguments, run_seeds, summarize

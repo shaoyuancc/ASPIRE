@@ -619,6 +619,7 @@ def main() -> int:
 
     env = os.environ.copy()
     env.update(benchmark_environment(args.benchmark, args.gpu, root=ROOT))
+    env["STATION_PLAY_OUT"] = "1"  # A station plays every trial to the end of the time
     # LIBERO prompts on stdin at import when this is unset, and a child with no
     # terminal dies with a bare `EOFError: EOF when reading a line`. The
     # documented flow exports it, but an eval launched from a bare shell did not

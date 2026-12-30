@@ -694,9 +694,29 @@ def test_an_episode_passes_at_the_goal_for_success_and_throughput(
     monkeypatch.setattr(FakeStation, "tasks", lambda self: offered)
     adapter = _adapter(station)
     result = {"success": success, "throughput": throughput}
-    monkeypatch.setattr(adapter.episode, "finish", lambda error=None: result)
+    monkeypatch.setattr(adapter.episode, "finish", lambda error=None, play_out=False: result)
     assert adapter.check_success() is passes
     assert adapter.metadata.to_manifest_record()["goal"] == {"success": 0.8, "throughput": 26.0}
+
+
+def test_only_sweeps_play_an_episode_to_the_end_of_its_time(station, monkeypatch):
+    from cap_harness import cli
+
+    monkeypatch.setenv("STATION_PLAY_OUT", "0")
+    adapter = _adapter(station)
+    adapter.check_success()
+    assert adapter.episode.played_out is False
+    monkeypatch.delenv("STATION_PLAY_OUT")
+    monkeypatch.setattr("cap_harness.batch.parse_seed_arguments", lambda seeds: 1 / 0)
+    args = cli.build_parser().parse_args(
+        ["run-batch", "--benchmark", "station", "--suite", "whole", "--task-id", "0"]
+        + ["--seeds", "1", "--program", "p.py"]
+    )
+    with pytest.raises(ZeroDivisionError):
+        args.handler(args)
+    adapter = _adapter(station)
+    adapter.check_success()
+    assert adapter.episode.played_out is True
 
 
 def test_sweeps_are_sorted_by_success_throughput_and_damage(tmp_path, monkeypatch, capsys):

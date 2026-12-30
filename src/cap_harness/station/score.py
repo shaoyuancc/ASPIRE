@@ -45,6 +45,15 @@ def read_run(run_dir: Path) -> dict[str, float]:
     }
 
 
+def ended_early(run_dir: Path) -> bool:
+    """Whether the program ended the episode before its time was over, without an error."""
+    try:
+        result = json.loads((run_dir / "evaluation/station.json").read_text())
+        return not result.get("error") and result["ended_at"] < result["seconds"] - 0.1
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def combine(rows: Iterable[Mapping[str, Any]]) -> dict[str, float]:
     """Success over the parts of all episodes together; means per episode for the rest."""
     kept = [{key: float(row.get(key) or 0.0) for key in KEYS} for row in rows]
@@ -88,7 +97,12 @@ def main() -> int:
         passes = sum(bool(verdict.get("task_success")) for verdict in verdicts)
         errors = sum(not verdict.get("program_ok") for verdict in verdicts)
         score = combine(read_run(path.parent) for path in outcomes)
+        early = sum(ended_early(path.parent) for path in outcomes)
         note = f"{passes}/{len(outcomes)} passed, {errors} program errors"
+        if early:
+            note += (
+                f", {early} ended before the time was over, so what they left undone is not counted"
+            )
         sweeps.append((rank(score), f"{sweep}: {describe(score)}, {note}"))
     for _, line in sorted(sweeps, key=lambda item: item[0], reverse=True):
         print(line)
