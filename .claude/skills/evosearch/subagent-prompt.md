@@ -15,7 +15,7 @@ Copy the block below, fill in the variables, and pass it as `prompt` to a backgr
 ```
 ## Task Assignment
 
-BENCHMARK:  <libero-pro|robosuite>
+BENCHMARK:  <libero-pro|robosuite|station>
 SUITE:      <full suite name>
 TASK_ID:    <integer task id>
 GPU:        <assigned simulation GPU>
@@ -39,7 +39,8 @@ iterations.**
 - **Stage 2 (seeds 1–50): YOU run this after iterations converge and the final code is chosen,
   before returning.**
 - **Every run uses `--init-mode seeded`** (the scripts default to it). Omitting it collapses
-  seeds onto the 50 saved initial states and corrupts the seed protocol.
+  seeds onto the 50 saved initial states and corrupts the seed protocol. (Not on Station, see
+  Benchmark Profiles.)
 
 Violation invalidates the benchmark.
 
@@ -59,6 +60,26 @@ You own GPU $GPU exclusively; run every episode with
 `CUDA_VISIBLE_DEVICES=$GPU MUJOCO_EGL_DEVICE_ID=$GPU`. Both are required: EGL device enumeration
 ignores `CUDA_VISIBLE_DEVICES`, so omitting `MUJOCO_EGL_DEVICE_ID` renders on physical GPU 0 and
 corrupts depth when that GPU is busy.
+
+---
+
+## Benchmark Profiles
+
+The commands below are LIBERO-Pro's. For another benchmark, use the values of its column instead.
+
+| | `libero-pro` | `station` |
+|---|---|---|
+| Harness | `.venv-libero/bin/cap-harness` | `.venv-station/bin/cap-harness` |
+| Python for `evosearch_eval.py` and `run_validation.py` | `python3` | `.venv-station/bin/python` |
+| `--init-mode` | `seeded` | `saved` |
+| Services | 8114, 8115, 8116 | the same, and 8118 for cuRobo programs; 8114 is not needed with exact masks |
+| Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
+| Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
+| What candidates are ranked by | pass rate | `score`: the mean share of the task's parts that succeeded |
+
+On Station, read `docs/station.md` before writing a candidate: arm names, cameras, grippers, limits
+and the control rate come from `station.get_controller_metadata()`. If the task context lists
+`held_parts`, no function moves those parts of the robot.
 
 ---
 
@@ -94,7 +115,9 @@ This contract applies unchanged when `BENCHMARK` is `libero-pro` or `robosuite` 
 default for every simulation benchmark). LIBERO-specific examples include the listed `inner.*`
 state and BDDL-derived geometry. Robosuite-specific examples also include `env.sim.*`, raw
 model/data/robot/observable objects, `_check_success()`, and reward access, whether reached
-directly or through a wrapper, alias, or reflection.
+directly or through a wrapper, alias, or reflection. It applies to `station` as well: the
+station's client (`station_link`), its socket, and the records and results of episodes are outside
+of what a program may use.
 
 This is a provenance rule, not only an API-name ban:
 
@@ -244,6 +267,10 @@ python3 .claude/skills/evosearch/scripts/evosearch_eval.py \
     2>&1 | tee $RUN_DIR/iter_00/eval.log
 ```
 
+If your coordinator says that the campaign has one GPU and long episodes, add
+`--screen-seeds 3 --screen-keep 4`: all 8 candidates run on the first three seeds, and the best 4
+on all of them. In iter_00 also add `--screen-include candidate_A` (see Single-GPU Operating Mode in [main-agent-prompt.md](main-agent-prompt.md)).
+
 **Set `run_in_background=True`** on this Bash call. Results (15 trials per candidate) are saved
 under `$RUN_DIR/iter_00/candidate_X/eval/` and aggregated in `iter_summary.json`.
 
@@ -320,9 +347,12 @@ rdir = Path(sys.argv[1])
 baseline, best_rate = 0.0, 0.0
 for f in sorted(rdir.rglob("iter_summary.json")):
     for c in json.loads(f.read_text()).get("candidates", []):
-        best_rate = max(best_rate, c["pass_rate"])
+        if c.get("screened_out"):  # ran on fewer seeds
+            continue
+        rate = c.get("score", c["pass_rate"])
+        best_rate = max(best_rate, rate)
         if c["candidate"] == "candidate_A":
-            baseline = max(baseline, c["pass_rate"])
+            baseline = max(baseline, rate)
 
 print(f"Best Evolutionary Search: {best_rate:.0%}  (seeds 51-65)")
 print(f"Baseline fix_code.py:     {baseline:.0%}  (candidate_A verbatim)")

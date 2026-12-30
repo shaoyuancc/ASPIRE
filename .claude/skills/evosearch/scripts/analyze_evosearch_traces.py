@@ -225,12 +225,17 @@ def main() -> None:
         if summary is None:
             raise SystemExit(f"no iter_summary.json in {iter_dir} — run evosearch_eval.py first")
         print(f"\nLeaderboard ({iter_dir}):")
-        for candidate in sorted(summary["candidates"], key=lambda c: -c["pass_rate"]):
+        for candidate in sorted(
+            summary["candidates"],
+            key=lambda c: (c.get("screened_out", False), -c.get("score", c["pass_rate"])),
+        ):
             print(
-                f"  {candidate['candidate']:<22} {candidate['pass_rate']:.1%}  "
+                f"  {candidate['candidate']:<22} {candidate.get('score', candidate['pass_rate']):.1%}  "
                 f"errors={candidate['errors']}"
             )
-        print(f"  Winner: {summary['best_candidate']} ({summary['best_pass_rate']:.1%})")
+        print(
+            f"  Winner: {summary['best_candidate']} ({summary.get('best_score', summary['best_pass_rate']):.1%})"
+        )
         return
 
     if args.candidate:

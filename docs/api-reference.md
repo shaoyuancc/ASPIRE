@@ -9,7 +9,7 @@ policy tools. Benchmark setup and validation remain in the individual benchmark 
 | Surface | Consumer | Exposure |
 | --- | --- | --- |
 | Shared tools | Generated `program.py` | Injected as top-level functions for every benchmark. |
-| Benchmark extensions | Generated `program.py` | Injected under `libero` or `robosuite`. |
+| Benchmark extensions | Generated `program.py` | Injected under `libero`, `robosuite` or `station`. |
 | Contract constructors | Generated `program.py` | Six allowlisted constructors are injected by name. |
 | Adapter lifecycle | Harness host | Reset, native conversion, evaluation, and cleanup; never injected. |
 | Provider protocols | Harness host | Perception, grasp, IK, and planning backends; never injected. |
@@ -132,6 +132,8 @@ schema.
 | `extension` | `libero.get_controller_metadata()` | Action dimension/bounds, arms, cameras, frequency/period, controller, gripper and joint-command semantics, action modes |
 | `extension` | `robosuite.get_task_metadata()` | `arms`, `camera_names`, `environment`, `family`, `language`, `robots`, `suite_name`, task identity |
 | `extension` | `robosuite.get_controller_metadata()` | Action dimension/bounds, arms, base frame, cameras, frequency/period, controller, controllable grippers, action modes |
+| `extension` | `station.get_task_metadata()` | `arms`, `camera_names`, `default_camera`, `counts`, `family`, `horizon`, `language`, `objects`, `observe`, `seconds`, `suite_name`, task identity; `held_parts` if the robot has parts that no function moves |
+| `extension` | `station.get_controller_metadata()` | Action dimension/bounds, arms, base poses and frame, cameras and the arms that carry them, frequency/period, controller, embodiment, controllable grippers with their opening, force and fingertips, home angles, joint range/speed/acceleration limits, action modes |
 | `extension` | `behavior.get_task_metadata()` | `activity_name`, `arms`, `camera_names`, `family`, `instance_id`, `language`, `scene_model`, `suite_name`, `support_prompt`, `target_prompt`, task identity |
 | `extension` | `behavior.get_controller_metadata()` | Action dimension/bounds, arms, base frame `odom`, `base_pose`, cameras, frequency/period, controller, controllable grippers, `torso_positions`, `torso_lower_bounds`, `torso_upper_bounds` |
 | `extension` | `behavior.get_base_pose()` | `(x, y, yaw)` of the base footprint in `odom` |
@@ -146,6 +148,7 @@ schema.
 | --- | --- | --- | --- | --- |
 | LIBERO-Pro | `primary` | `robot_base` | `agentview`, `robot0_eye_in_hand` | Seven-joint Panda plus normalized gripper at 20 Hz. |
 | Robosuite | `primary`, optionally `secondary` | `robot0_base` | Agent view and one eye-in-hand camera per robot | Single- or bimanual Panda joint control at 20 Hz. |
+| Station | Read from the server; `primary` and `secondary` are the first and second | `station` | Read from the server | Joint control and normalized grippers of the robot the station has, at its own rate. See [Station](station.md). |
 | BEHAVIOR-1K | `primary` (left), `secondary` (right) | `odom`, fixed where the base stood at instance load | `head`, `left_wrist`, `right_wrist` | R1 Pro seven-joint arms plus normalized grippers at 30 Hz; the holonomic base and the torso move only through the `behavior.*` extensions, and every pose stays valid after the base drives. |
 
 `get_task_context().language` is the authoritative per-episode instruction.

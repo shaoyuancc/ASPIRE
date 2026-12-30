@@ -109,6 +109,24 @@ def test_validation_retains_simulator_log_diagnostics(tmp_path):
     assert trial["process_exit_code"] == 1
 
 
+def test_validation_of_a_station_reports_the_mean_share_of_success(tmp_path):
+    validation = load_script("run_validation")
+    manifest = {"identity": {"benchmark": "station"}, "results": {}}
+    for seed, share in ((1, 0.5), (2, 1.0)):
+        run_dir = tmp_path / str(seed)
+        run_dir.mkdir()
+        (run_dir / "outcome.json").write_text(
+            json.dumps({"program_ok": True, "task_success": share == 1, "cumulative_reward": share})
+        )
+        assert validation.record_trial(
+            manifest, tmp_path / "manifest.json", seed=seed, run_dir=run_dir, exit_code=0
+        )
+    assert manifest["passes"] == 1
+    assert validation.mean_reward(manifest) == 0.75
+    # The published benchmarks keep the published manifest.
+    assert validation.mean_reward({"results": {"1": {"task_success": True}}}) is None
+
+
 def test_generated_code_prompts_enforce_non_privileged_provenance_gate():
     skills = ROOT / ".claude" / "skills"
     for skill in ("iterative-debugging", "evosearch"):

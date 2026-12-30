@@ -66,6 +66,11 @@ robosuite = [
   "termcolor>=2.4",
   "robosuite",
 ]
+# Client of a station server: no simulator, no torch.
+station = [
+  "imageio[ffmpeg]>=2.34",
+  "pillow>=10",
+]
 # Per-provider extras: each model server installs only its own dependencies so a
 # provider venv (.venv-<name>) never carries unrelated model stacks and so
 # simulator installs can stay client-only. cuRobo is compiled from source by its

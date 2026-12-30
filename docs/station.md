@@ -1,0 +1,128 @@
+# Station
+
+A robot station that runs behind a server: a simulation or, behind the same calls, real hardware.
+The harness knows neither. It talks to the server through the station's own client, `station_link`,
+and reads the parts of the robot, its cameras, the task and its length from it.
+
+This benchmark is not part of the published harness.
+
+## Setup
+
+```bash
+uv sync --frozen --python 3.12 --extra station  # with UV_PROJECT_ENVIRONMENT=.venv-station
+export PYTHONPATH=<folder of station_link.py>
+export STATION_SOCKET=<socket of the station server>
+```
+
+The environment has no simulator and no torch: the station draws its own images, outside of this
+process, so a run needs no `MUJOCO_*` or EGL variables. The model services are the shared ones
+(ports 8114, 8115, 8116, 8118). PyRoki and cuRobo must have been started for the robot of this
+station (`STATION_ROBOT_DIR`); SAM3 and Contact-GraspNet serve every robot.
+
+The name of the task, its length in control ticks and its words:
+
+```bash
+.venv-station/bin/python -c "
+from cap_harness.station.registry import StationTaskRegistry
+for task in StationTaskRegistry().enumerate_tasks():
+    print(task.task_name, task.horizon, task.language)
+"
+```
+
+The suite is the name of the task and the task id is always 0:
+`{"benchmark": "station", "suite": "<task name>", "task_id": 0}`.
+
+```bash
+.venv-station/bin/cap-harness run --benchmark station --suite <task name> --task-id 0 --seed 51 \
+  --program program.py
+```
+
+The step limit is the length of the task. `--init-mode` is `saved`, and a seed is always the same
+scene. `--camera-width` and `--camera-height` have no effect, because the station fixes the size of
+its images; `run.json` records the true one.
+
+After the last step every motion fails with `run reached max_steps=...`, `timestamp_s` stands still
+and the program goes on. A loop that does not look at the result of its motions, or that waits for a
+later time than a smaller `--max-steps` allows, never ends.
+
+## Semantics
+
+Everything that depends on the robot is looked up at run time:
+
+| What | Where |
+| --- | --- |
+| Arms | `get_robot_state().arms`, `station.get_controller_metadata()["arm_names"]` |
+| Joints, limits, speeds, home angles | `station.get_controller_metadata()` |
+| Cameras, and which arm moves each | `station.get_controller_metadata()["camera_mounts"]`; `None` for a camera that stands still, or the name of another part that carries it |
+| Parts that no function moves | `get_task_context().metadata["held_parts"]` (name: kind), if there are any |
+| Grippers | `station.get_controller_metadata()`: `controllable_gripper_arms`, `gripper_max_opening_m`, `gripper_max_force_n`, `fingertip_beyond_hand_frame_m` |
+| Control rate | `control_frequency_hz`, `control_period_s` |
+| Words for the objects | `get_task_context().metadata["objects"]` |
+
+- **Parts.** The functions move arms and the parallel jaws on them. Any other part, such as a mobile
+  base, a lift, a head or a hand with fingers, stays as it was when the episode began. The task
+  context names these parts. On an arm without parallel jaws the gripper functions answer with the
+  error `unsupported`; the arm itself moves as usual.
+- **Arms.** Any number of arms. `primary` and `secondary`, the defaults of the
+  shared tools, are the first and the second arm. `step()`, `set_grippers()` and synchronized
+  motions need the arms' own names.
+- **Frames.** Every pose is in the frame `station`, which is `get_robot_state().base_frame`. The
+  end-effector frame has its origin between the finger pads, +z towards the fingertips and x along
+  the direction in which the jaws open. For a hand with fingers it is the hand's own grasp frame,
+  +z away from the wrist. An arm that carries neither has no end-effector pose and moves by joints
+  only. The bases of the arms are measured, and planners always get the newest measurement.
+- **Hand-built commands** need the robot's name:
+  `ArmCommand("joint_position", joints, embodiment=get_robot_state().embodiment)`, and the same for
+  `Trajectory` and `SynchronizedTrajectory`.
+- **Gripper.** 0 to 1 is the opening as a share of the largest one, and the jaws hold any opening.
+  Exactly 0 closes with the largest force the gripper has.
+- **Ticks.** `max_steps` counts control ticks. The defaults of `move_to_pose()` and
+  `move_to_joints()` (120) were chosen for 20 Hz; at a higher rate they are a shorter time, so
+  pass a larger `max_steps`. The station keeps the arms within their speed and acceleration limits.
+- **Time.** With the setting `clock: paused` the scene waits while a program computes; with
+  `clock: running` it does not.
+- **Arms that move independently at once.** `move_synchronized()` moves arms in step. For two
+  motions of different length or start, plan each with `plan_motion(..., arm=...)` and send both
+  trajectories tick by tick with `step(RobotAction({...}))`, each arm at its own waypoint. An arm
+  that an action does not name keeps its last command. Nothing checks the two plans against each
+  other: a plan takes the other arm as standing where it was when the plan was made.
+
+**Perception.** With camera images only, segmentation is SAM3, as for every benchmark. If the
+settings of the run let policies see the true state, `segment_text()` and `segment_points()` return
+exact masks from the station instead: same types, score 1, largest first, not limited to five, and
+labelled with the name of the object. `run.json` says `"segmentation": "exact"`, overlays are named
+`exact-*.png`, and port 8114 is not needed. Depth, geometry, grasps and motion stay the same.
+
+**Success.** A task has many parts, and its success is the share of them that succeeded.
+`task_success` is true only if all did; the share is `cumulative_reward` in `outcome.json`, and
+`evaluation/station.json` has all counts. If the station keeps the result to itself, as when a
+finished program is scored, `task_success` is `null`.
+
+Limits: at least one arm and one camera with colour and depth, no functions for bases, lifts or
+hands with fingers, one position command for each joint of an arm, and all arms of a station in one
+planner model. Points further than 1.6 m from every arm base are not sent to the planners.
+
+## Validation
+
+```bash
+pytest tests/test_station.py                                  # with fake robots
+STATION_SOCKET=<socket> pytest tests/test_station.py -k real  # with a running station
+```
+
+`cap-harness doctor` and `cap-harness validate` do not cover this benchmark.
+
+## Recorded run
+
+A run has the files of every other benchmark ([Recorded CaP runs](run-artifacts.md)), with these
+differences:
+
+- `station/`: what the station itself recorded, as far as the settings of the run show it.
+- `evaluation/station.json`: the result of the episode as the station reports it.
+- `media/videos/`: 25 frames a second, at every control rate of 25 Hz or more.
+- `media/keyframes/`: a program that calls `step()` in a loop gets one pair of keyframes for each
+  second of the episode instead of one for each call. All other calls have theirs. Every `step()` is
+  still a call in `trace/`, so prefer a trajectory or a motion function where one will do.
+- `episode/reset.json` contains the description of the task from the server.
+
+If a program ends with an error, the station ends the episode at that moment and counts it as
+failed. If it ends without one, the scene goes on as the station's rules for the task say.

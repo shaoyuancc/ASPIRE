@@ -9,6 +9,11 @@ bytes (``source/program.py`` hash) and same ``init_mode``/``max_steps``/camera
 settings in ``run.json`` — so editing a candidate or changing settings always
 re-runs its seeds.
 
+With ``--screen-seeds N --screen-keep M`` all candidates first run on the first N
+seeds, and only the best M of them, and those named by ``--screen-include``, on the
+rest. At least three go on, because the next iteration starts from the best three.
+For tasks whose episodes are long.
+
 Layout (input):
     <iter-dir>/candidate_A/code.py     (or bare <iter-dir>/candidate_A.py,
                                         normalized into candidate_A/code.py)
@@ -24,6 +29,10 @@ where a crashed-but-completed trial still counted); crashed programs are
 tracked separately in the ``errors`` count. There is no highlight re-run
 stage: cap-harness already records videos, keyframes, and overlays for every
 episode.
+
+Candidates are ranked by ``score``, which is the pass rate. On a station it is the
+mean reward, the share of the task's parts that succeeded, because all of them
+seldom do.
 """
 
 # This is a standalone CLI script; progress/status is reported to stdout by design.
@@ -43,6 +52,7 @@ import threading
 
 DEFAULT_SEEDS = list(range(51, 66))
 CANDIDATE_RE = re.compile(r"^candidate_[A-Za-z0-9]+$")
+MIN_SURVIVORS = 3
 
 
 def sha256_file(path: Path) -> str:
@@ -63,8 +73,39 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sim-gpus", type=int, nargs="+", required=True)
     parser.add_argument("--parallel-per-gpu", type=int, default=2)
     parser.add_argument("--candidates", nargs="*", help="subset of candidate names to evaluate")
-    parser.add_argument("--init-mode", default="seeded", choices=("saved", "seeded"))
-    parser.add_argument("--max-steps", type=int, default=1000)
+    parser.add_argument(
+        "--screen-seeds",
+        type=int,
+        default=0,
+        metavar="N",
+        help="run all candidates on the first N seeds, and only the best on the rest (0: off)",
+    )
+    parser.add_argument(
+        "--screen-keep",
+        type=int,
+        default=4,
+        metavar="M",
+        help=f"candidates that go on after screening (at least {MIN_SURVIVORS})",
+    )
+    parser.add_argument(
+        "--screen-include",
+        nargs="*",
+        default=[],
+        metavar="NAME",
+        help="candidates that go on whatever their screening says, e.g. the baseline",
+    )
+    parser.add_argument(
+        "--init-mode",
+        default=None,
+        choices=("saved", "seeded"),
+        help="default: saved for a station, seeded for every other benchmark",
+    )
+    parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="default: the length of the task on a station, 1000 for every other benchmark",
+    )
     parser.add_argument("--camera-width", type=int, default=800)
     parser.add_argument("--camera-height", type=int, default=512)
     parser.add_argument(
@@ -72,7 +113,25 @@ def parse_args() -> argparse.Namespace:
         default="cap-harness",
         help="cap-harness executable (e.g. .venv-libero/bin/cap-harness)",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.init_mode is None:
+        args.init_mode = "saved" if args.benchmark == "station" else "seeded"
+    if args.max_steps is None:
+        args.max_steps = station_horizon(args) if args.benchmark == "station" else 1000
+    if args.screen_seeds < 0 or args.screen_keep < MIN_SURVIVORS:
+        raise SystemExit(f"--screen-seeds must be >= 0 and --screen-keep >= {MIN_SURVIVORS}")
+    return args
+
+
+def station_horizon(args: argparse.Namespace) -> int:
+    """The length of a station's task in control ticks. Only its server knows it."""
+    try:
+        from cap_harness.station.registry import StationTaskRegistry
+    except ImportError as exc:
+        raise SystemExit(
+            "run this script with .venv-station/bin/python, or pass --max-steps"
+        ) from exc
+    return StationTaskRegistry().resolve(args.suite, args.task_id).horizon
 
 
 def discover_candidates(iter_dir: Path, subset: list[str] | None) -> dict[str, Path]:
@@ -123,8 +182,14 @@ def run_matches_identity(run_dir: Path, identity: dict) -> bool:
     return (
         recorded.get("init_mode") == identity["init_mode"]
         and capture.get("max_steps") == identity["max_steps"]
-        and capture.get("camera_width") == identity["camera_width"]
-        and capture.get("camera_height") == identity["camera_height"]
+        # A station fixes its image sizes and records those, not the ones asked for.
+        and (
+            recorded.get("benchmark") == "station"
+            or (
+                capture.get("camera_width") == identity["camera_width"]
+                and capture.get("camera_height") == identity["camera_height"]
+            )
+        )
         and sha256_file(program) == identity["code_sha256"]
     )
 
@@ -169,6 +234,25 @@ def trial_record(seed: int, outcome: dict | None, exit_code: int | None) -> dict
         "run_dir": outcome.get("_run_dir"),
         "process_exit_code": exit_code,
     }
+
+
+def score_of(rows: list[dict], benchmark: str) -> float:
+    """What candidates are ranked by, over the trials in ``rows``."""
+    if not rows:
+        return 0.0
+    if benchmark == "station":
+        return sum(float(row.get("cumulative_reward") or 0.0) for row in rows) / len(rows)
+    return sum(1 for row in rows if row["task_success"]) / len(rows)
+
+
+def survivors(results: dict[str, dict[int, dict]], keep: int, benchmark: str) -> list[str]:
+    """The best ``keep`` candidates of a screening; fewer crashes, then the name, break ties."""
+
+    def rank(name: str) -> tuple[float, int, str]:
+        rows = list(results[name].values())
+        return -score_of(rows, benchmark), sum(row["error"] for row in rows), name
+
+    return sorted(results, key=rank)[:keep]
 
 
 def main() -> int:
@@ -278,10 +362,29 @@ def main() -> int:
         finally:
             slots.put(gpu)
 
-    # Worker pool sized to the GPU slots; run_job pulls a GPU token per job.
-    with ThreadPoolExecutor(max_workers=slots.qsize() or 1) as executor:
-        for future in [executor.submit(run_job, *job) for job in jobs]:
-            future.result()
+    def run_jobs(batch: list[tuple[str, Path, int]]) -> None:
+        # Worker pool sized to the GPU slots; run_job pulls a GPU token per job.
+        with ThreadPoolExecutor(max_workers=slots.qsize() or 1) as executor:
+            for future in [executor.submit(run_job, *job) for job in batch]:
+                future.result()
+
+    screened_out: set[str] = set()
+    if 0 < args.screen_seeds < len(seeds) and len(candidates) > args.screen_keep:
+        first = set(seeds[: args.screen_seeds])
+        run_jobs([job for job in jobs if job[2] in first])
+        kept = survivors(
+            {
+                name: {seed: row for seed, row in rows.items() if seed in first}
+                for name, rows in results.items()
+            },
+            args.screen_keep,
+            args.benchmark,
+        )
+        kept += [name for name in args.screen_include if name in candidates and name not in kept]
+        screened_out = set(candidates) - set(kept)
+        print(f"screening on seeds {sorted(first)}: {', '.join(sorted(kept))} go on", flush=True)
+        jobs = [job for job in jobs if job[2] not in first and job[0] in kept]
+    run_jobs(jobs)
 
     summary_candidates = []
     for name, code in candidates.items():
@@ -301,6 +404,8 @@ def main() -> int:
             "trials": len(rows),
             "pass_count": passes,
             "pass_rate": round(passes / len(rows), 6) if rows else 0.0,
+            "score": round(score_of(rows, args.benchmark), 6),
+            "screened_out": name in screened_out,
             "mean_reward": round(sum(rewards) / len(rewards), 6) if rewards else None,
             "errors": errors,
             "trial_results": rows,
@@ -310,7 +415,11 @@ def main() -> int:
             json.dumps(candidate_summary, indent=2) + "\n"
         )
 
-    best = max(summary_candidates, key=lambda c: (c["pass_rate"], -c["errors"]))
+    # Candidates that were screened out ran on fewer seeds, so their score is no match.
+    best = max(
+        (c for c in summary_candidates if not c["screened_out"]),
+        key=lambda c: (c["score"], -c["errors"]),
+    )
     summary = {
         "benchmark": args.benchmark,
         "suite": args.suite,
@@ -320,18 +429,22 @@ def main() -> int:
         "candidates": summary_candidates,
         "best_candidate": best["candidate"],
         "best_pass_rate": best["pass_rate"],
+        "best_score": best["score"],
     }
     (iter_dir / "iter_summary.json").write_text(json.dumps(summary, indent=2) + "\n")
 
     print(f"\nLeaderboard ({iter_dir}):")
-    for candidate in sorted(summary_candidates, key=lambda c: -c["pass_rate"]):
+    for candidate in sorted(summary_candidates, key=lambda c: (c["screened_out"], -c["score"])):
         print(
-            f"  {candidate['candidate']:<22} {candidate['pass_rate']:.0%}  "
+            f"  {candidate['candidate']:<22} {candidate['score']:.0%}  "
             f"errors={candidate['errors']}  passes={candidate['pass_count']}/{candidate['trials']}"
+            f"{'  (screened out)' if candidate['screened_out'] else ''}"
         )
-    print(f"  Best: {summary['best_candidate']} ({summary['best_pass_rate']:.0%})")
+    print(f"  Best: {summary['best_candidate']} ({summary['best_score']:.0%})")
     incomplete = any(
-        len([seed for seed in seeds if seed in results[name]]) != len(seeds) for name in candidates
+        len([seed for seed in seeds if seed in results[name]]) != len(seeds)
+        for name in candidates
+        if name not in screened_out
     )
     return 1 if incomplete else 0
 

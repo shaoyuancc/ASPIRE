@@ -10,6 +10,9 @@ description: End-to-end guide for running the Evolutionary Search-style iterativ
 ## 1. Prerequisites (One-Time Setup)
 
 ### Benchmark environment
+Commands and camera names in this guide are LIBERO's. For Station, use the values of its column in
+the Benchmark Profiles table of the subagent prompt, and `docs/station.md`.
+
 Complete the target benchmark's setup guide (for LIBERO: `scripts/bootstrap_libero.sh`, then
 export `LIBERO_CONFIG_PATH="$PWD/.libero"`, `MUJOCO_GL=egl`, `PYOPENGL_PLATFORM=egl`,
 `EGL_PLATFORM=device`, `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`).
@@ -471,6 +474,10 @@ a seed only when an existing finalized run matches the candidate's current code 
 (program hash + init mode + capture), so re-running the same command resumes an interrupted
 eval, while edited candidates or changed flags always re-run.
 
+With `--screen-seeds 3 --screen-keep 4` all candidates run on the first three seeds and only the
+best four on the rest; `iter_summary.json` marks the others with `screened_out`. For one GPU and
+long episodes only.
+
 Use the same fixed `--trial-seeds` across all iterations for fair cross-iteration comparison.
 Every episode records its own video, keyframes, and overlays — no post-processing stage.
 
@@ -496,8 +503,9 @@ python3 .claude/skills/evosearch/scripts/analyze_evosearch_traces.py --iter-dir 
 ### Manual inspection
 
 **iter_summary.json schema** — each entry in `candidates` has: `candidate`, `code_path`,
-`trials`, `pass_count`, `pass_rate`, `mean_reward`, `errors`, `trial_results`. Top-level keys:
-`best_candidate`, `best_pass_rate`, `trial_seeds`.
+`trials`, `pass_count`, `pass_rate`, `score`, `screened_out`, `mean_reward`, `errors`,
+`trial_results`. Top-level keys: `best_candidate`, `best_pass_rate`, `best_score`, `trial_seeds`.
+`score` ranks the candidates: the pass rate, and on Station the mean share of success.
 
 ### Key signals in the recorded artifacts:
 

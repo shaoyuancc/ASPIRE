@@ -131,6 +131,10 @@ dev = [
     { name = "pytest-timeout", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "ruff", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
 ]
+station = [
+    { name = "imageio", extra = ["ffmpeg"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+    { name = "pillow", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
+]
 libero = [
     { name = "bddl", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "cloudpickle", marker = "platform_machine == 'x86_64' and sys_platform == 'linux'" },
@@ -255,6 +259,7 @@ requires-dist = [
     { name = "gym", marker = "extra == 'libero'", specifier = "==0.25.2" },
     { name = "gym", marker = "extra == 'robosuite'", specifier = "==0.25.2" },
     { name = "gymnasium", marker = "extra == 'libero'", specifier = ">=0.29" },
+    { name = "imageio", extras = ["ffmpeg"], marker = "extra == 'station'", specifier = ">=2.34" },
     { name = "imageio", extras = ["ffmpeg"], marker = "extra == 'libero'", specifier = ">=2.34" },
     { name = "imageio", extras = ["ffmpeg"], marker = "extra == 'robosuite'", specifier = ">=2.34" },
     { name = "imageio", extras = ["ffmpeg"], marker = "extra == 'yam-real'", specifier = ">=2.34" },
@@ -277,6 +282,7 @@ requires-dist = [
     { name = "opencv-python-headless", marker = "extra == 'providers-sam3'", specifier = "<4.13" },
     { name = "opencv-python-headless", marker = "extra == 'robosuite'", specifier = "<4.13" },
     { name = "pillow", marker = "extra == 'agent'", specifier = ">=10" },
+    { name = "pillow", marker = "extra == 'station'", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'providers'", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'providers-graspnet'", specifier = ">=10" },
     { name = "pillow", marker = "extra == 'providers-sam3'", specifier = ">=10" },
@@ -328,7 +334,7 @@ requires-dist = [
     { name = "uvicorn", marker = "extra == 'providers-sam3'", specifier = ">=0.34" },
     { name = "viser", extras = ["urdf"], marker = "extra == 'agent'", specifier = ">=1.0.30,<2" },
 ]
-provides-extras = ["dev", "agent", "yam-real", "yam-real-server", "libero", "robosuite", "providers-sam3", "providers-pyroki", "providers-graspnet", "providers"]
+provides-extras = ["dev", "agent", "yam-real", "yam-real-server", "libero", "robosuite", "station", "providers-sam3", "providers-pyroki", "providers-graspnet", "providers"]
 
 [[package]]
 name = "certifi"

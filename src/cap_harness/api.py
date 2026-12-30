@@ -361,10 +361,14 @@ class CapApi:
         # Caller-chosen, because a caller that filters candidates itself -- by
         # approach direction, say -- needs more of them than one that takes the
         # first. Five was fine as a fixed ceiling only while nobody filtered.
+        options: dict[str, Any] = {}
+        if getattr(self._adapter, "grasps_need_camera_pose", False):
+            options["camera_pose"] = camera.camera_pose
         return provider.generate_grasps(
             point_cloud,
             scene_point_cloud=scene_point_cloud,
             max_candidates=max_candidates,
+            **options,
         )
 
     def _resolve_arm(self, arm: str) -> str:
@@ -1016,7 +1020,8 @@ class CapApi:
                         details={"exception_type": type(exc).__name__},
                     ),
                 )
-            self._commanded_gripper_positions.update(normalized)
+            if execution.error is None or execution.error.code is not ErrorCode.UNSUPPORTED:
+                self._commanded_gripper_positions.update(normalized)
             return execution
         step = self.step(
             RobotAction(
@@ -1097,7 +1102,9 @@ class CapApi:
         if callable(adapter_method):
             try:
                 result = adapter_method(numeric, arm=arm).public_view()
-                self._commanded_gripper_positions[arm] = numeric
+                # Later plans repeat this position, which an arm without jaws would refuse.
+                if result.error is None or result.error.code is not ErrorCode.UNSUPPORTED:
+                    self._commanded_gripper_positions[arm] = numeric
                 return result
             # Best-effort arm resolution must not mask the embodiment error.
             except Exception as exc:
@@ -1575,12 +1582,14 @@ class CapApi:
             ("plan_approach_pose", "geometry"),
             ("base_pose_is_free", "geometry"),
         )
+        # A station's robot has a name of its own; its extensions do not follow it.
+        namespace = getattr(self._adapter, "extension_namespace", None)
         for extension_name, capability in extensions:
             function = getattr(self._adapter, extension_name, None)
             if callable(function):
                 registry.register(
                     function,
-                    name=f"{self._adapter.embodiment}.{extension_name}",
+                    name=f"{namespace or self._adapter.embodiment}.{extension_name}",
                     layer="extension",
                     capability=capability,
                     public=True,
@@ -2032,6 +2041,11 @@ class CapApi:
                 dt_s = float(metadata.get("control_period_s", 1.0 / frequency))
                 arm_names = tuple(metadata.get("arm_names", ("primary",)))
                 offset = arm_names.index(arm) * (low.size // len(arm_names))
+                speeds = metadata.get("joint_speed_limits_rad_s")
+                if speeds is not None:
+                    # Speeds by arm name, for robots whose actions are target angles.
+                    high = np.asarray(speeds[arm], dtype=np.float64)
+                    low, offset = -high, 0
             else:
                 low, high = self._adapter.action_bounds  # type: ignore[attr-defined]
                 low = np.asarray(low, dtype=np.float64)

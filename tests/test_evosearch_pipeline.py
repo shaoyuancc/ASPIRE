@@ -3,6 +3,9 @@ from __future__ import annotations
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / ".claude" / "skills" / "evosearch" / "scripts"
@@ -228,3 +231,80 @@ def test_analyzer_counts_failed_spans(tmp_path: Path):
     signals = analyzer.extract_signals(trial)
     assert signals["failed_spans"]["solve_ik"] == 1
     assert signals["motion_calls"] == 2
+
+
+def _station_evaluator(tmp_path, monkeypatch, scores, *extra):
+    """Run the evaluator on made-up episodes, and return which ones it asked for."""
+    evaluator = load_script("evosearch_eval")
+    iter_dir = tmp_path / "iter_00"
+    for name in scores:
+        (iter_dir / name).mkdir(parents=True, exist_ok=True)
+        (iter_dir / name / "code.py").write_text(f"result = {name!r}")
+    asked = []
+
+    def run(command, **_kwargs):
+        option = dict(zip(command[2::2], command[3::2], strict=True))
+        name = Path(option["--program"]).parent.name
+        asked.append((name, int(option["--seed"])))
+        run_dir = Path(option["--output-root"], "station/whole/00-whole", f"{asked[-1][1]:04d}/r")
+        (run_dir / "source").mkdir(parents=True)
+        (run_dir / "source/program.py").write_bytes(Path(option["--program"]).read_bytes())
+        # The true image size, which is not the one that was asked for.
+        capture = {"max_steps": int(option["--max-steps"]), "camera_width": 64, "camera_height": 36}
+        (run_dir / "run.json").write_text(
+            json.dumps(
+                {"benchmark": "station", "init_mode": option["--init-mode"], "capture": capture}
+            )
+        )
+        (run_dir / "outcome.json").write_text(
+            json.dumps(
+                {"program_ok": True, "task_success": False, "cumulative_reward": scores[name]}
+            )
+        )
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(evaluator.subprocess, "run", run)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["evosearch_eval.py", "--iter-dir", str(iter_dir), "--benchmark", "station"]
+        + ["--suite", "whole", "--task-id", "0", "--sim-gpus", "0", "--max-steps", "30000"]
+        + list(extra),
+    )
+    assert evaluator.main() == 0
+    return asked, json.loads((iter_dir / "iter_summary.json").read_text())
+
+
+def test_station_candidates_are_ranked_by_their_share_and_never_run_twice(tmp_path, monkeypatch):
+    scores = {"candidate_A": 0.2, "candidate_B": 0.6}
+    asked, summary = _station_evaluator(tmp_path, monkeypatch, scores)
+    assert len(asked) == 30
+    assert summary["init_mode"] == "saved"
+    assert (summary["best_candidate"], summary["best_pass_rate"]) == ("candidate_B", 0.0)
+    assert summary["best_score"] == pytest.approx(0.6)
+
+    again, _ = _station_evaluator(tmp_path, monkeypatch, scores)
+    assert again == []
+
+
+def test_screening_carries_several_candidates_on_and_can_be_extended(tmp_path, monkeypatch):
+    scores = {f"candidate_{letter}": 0.1 * i for i, letter in enumerate("ABCDEFGH")}
+    screen = ["--screen-seeds", "3", "--screen-keep", "4"]
+    asked, summary = _station_evaluator(tmp_path, monkeypatch, scores, *screen)
+
+    assert len(asked) == 8 * 3 + 4 * 12
+    assert {seed for _, seed in asked[: 8 * 3]} == {51, 52, 53}
+    out = {row["candidate"] for row in summary["candidates"] if row["screened_out"]}
+    assert out == {"candidate_A", "candidate_B", "candidate_C", "candidate_D"}
+    assert summary["best_candidate"] == "candidate_H"
+
+    more, summary = _station_evaluator(
+        tmp_path, monkeypatch, scores, *screen, "--screen-include", "candidate_A"
+    )
+    assert {name for name, _ in more} == {"candidate_A"}
+    assert len(more) == 12
+    assert len(summary["candidates"]) == 8
+
+    with pytest.raises(SystemExit, match="screen-keep"):
+        _station_evaluator(
+            tmp_path, monkeypatch, scores, "--screen-seeds", "3", "--screen-keep", "2"
+        )

@@ -130,6 +130,9 @@ default.)
 
 ### 3. Dispatch subagents
 
+For a benchmark other than LIBERO-Pro, brief the subagent with its row of the Benchmark Profiles
+table in the template.
+
 Use a high-capability model for Evolutionary Search's multi-candidate trace diagnosis and
 cross-iteration refinement.
 
@@ -160,11 +163,43 @@ When a subagent notification arrives (it has already completed both Stage 1 and 
 
 ---
 
+## Single-GPU Operating Mode
+
+When there is one GPU, this section overrides coordinator rules 3 and 4, which assume one subagent
+per free worker GPU. The search itself keeps its published size: 8 candidates in every iteration,
+the best 3 carried on, up to 5 iterations.
+
+- Work is strictly serial: one task at a time, its iterations and then its Stage 2, then the next
+  task. Never have two subagents at once. The one subagent runs its own episodes, as published.
+- The model services and the runs share the GPU. Start only the services that the programs use, and
+  keep them running between tasks.
+- `--parallel-per-gpu` starts at 2. Before iteration 0, run the same few episodes with more, and
+  take the largest number that still shortens the total. Service calls queue up on one GPU, and a
+  station also needs CPU cores for each episode outside of the run.
+- **Work out the cost before iteration 0**: measured time of one episode × 8 candidates × 15 seeds
+  × 5 iterations / parallel episodes. If one iteration would take longer than about two hours,
+  screen: add `--screen-seeds 3 --screen-keep 4` to the evaluation. All 8 candidates run on the
+  first three seeds, and the best 4 go on to all 15 (72 episodes instead of 120). In iteration 0
+  also add `--screen-include candidate_A`: the final choice is compared with the baseline on all
+  seeds.
+- **Screening must not narrow the search to one idea.** All 8 candidates of every iteration still
+  test distinct hypotheses. At least 3 go on. If those that went on are variants of one strategy,
+  repeat the command with `--screen-include <name>` for the best one of another strategy; finished
+  seeds are not run again. Three seeds do not eliminate an approach: record it as screened out, not
+  under **Eliminated**.
+- If screened iterations are still too long for the time there is, do fewer iterations, not fewer
+  candidates, and say so in `findings.md`.
+
+---
+
 ## Stopping Criteria Reference
 
 Subagents stop Stage 1 when:
 - Best candidate ≥ **80%** on seeds 51–65 → **solved**
 - **5 iterations** completed → **max iterations**
 - Best improvement < **5pp** for 2 consecutive iterations → **plateau**
+
+For Station these are percentages of the `score` in `iter_summary.json`: the mean
+share of the task's parts that succeeded.
 
 If Stage 1 is BLOCKED: subagent skips Stage 2 and returns immediately.

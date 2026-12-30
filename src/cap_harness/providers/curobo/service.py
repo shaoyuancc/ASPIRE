@@ -20,6 +20,7 @@ import uvicorn
 from cap_harness.contracts import JOINT_DIMENSIONS
 from cap_harness.providers.service_runtime import install_service_runtime
 
+from .. import station
 from ..wire import decode_numpy, encode_numpy
 from .dual import build_dual_panda_config
 from .wire import IK_PATH, PLAN_PATH, PLAN_SYNCHRONIZED_PATH
@@ -65,7 +66,7 @@ class Target(BaseModel):
 
 class BaseRequest(BaseModel):
     base_frame: str
-    model: Literal["panda", "dual_panda", "yam_real"]
+    model: Literal["panda", "dual_panda", "yam_real", "station"]
     joint_positions: dict[str, list[float]]
     joint_names: dict[str, list[str]]
     base_transforms: dict[str, list[list[float]]]
@@ -248,19 +249,60 @@ def _yam_real_segmentation_config() -> str:
 def _segmentation_kinematics(request: BaseRequest) -> Any | None:
     """Kinematics carrying the dense segmentation spheres, or None if unmodelled.
 
-    Only real YAM has a segmentation set. Every other model falls back to its
-    self-collision spheres, which is what shipped and is left alone here.
+    Only real YAM and the station have a segmentation set. Every other model
+    falls back to its self-collision spheres, which is what shipped and is left
+    alone here.
     """
-    if request.model != "yam_real":
+    if request.model not in ("yam_real", station.MODEL):
         return None
     cached = _SEGMENTATION_KINEMATICS.get(request.model)
     if cached is not None:
         return cached
     from curobo.kinematics import Kinematics, KinematicsCfg
 
-    kinematics = Kinematics(KinematicsCfg.from_robot_yaml_file(_yam_real_segmentation_config()))
+    source = (
+        station.segmentation_config()
+        if request.model == station.MODEL
+        else _yam_real_segmentation_config()
+    )
+    kinematics = Kinematics(KinematicsCfg.from_robot_yaml_file(source))
     _SEGMENTATION_KINEMATICS[request.model] = kinematics
     return kinematics
+
+
+def _locked_joints(request: BaseRequest) -> dict[str, float]:
+    """Joints of the arms that a request for one arm leaves alone, at their present angles."""
+    arm = getattr(request, "arm", None)
+    if arm is None:
+        return {}
+    return {
+        name: angle
+        for other in request.joint_positions
+        if other != arm
+        for name, angle in zip(request.joint_names[other], request.joint_positions[other])
+    }
+
+
+def _robot_source(request: BaseRequest, robot: str) -> str | dict[str, object]:
+    """What cuRobo loads for a cache key: the key itself is the file, except for the station."""
+    if request.model != station.MODEL:
+        return robot
+    return station.planning_config(_locked_joints(request))
+
+
+def _hold_locked_arms(request: BaseRequest, solver: Any) -> None:
+    """Move the locked arms of a cached solver to where they are now.
+
+    The key of the cache does not contain the locked angles, because building a solver takes
+    seconds and memory that is not given back. All parts of a solver share one set of
+    kinematic parameters, which cuRobo can overwrite in place for exactly this purpose.
+    """
+    if request.model != station.MODEL or not _locked_joints(request):
+        return
+    from curobo.kinematics import KinematicsCfg
+
+    config = KinematicsCfg.from_robot_yaml_file(_robot_source(request, ""))
+    solver.kinematics.update_kinematics_config(config.kinematics_config)
 
 
 def _robot_config(request: BaseRequest) -> str:
@@ -268,6 +310,9 @@ def _robot_config(request: BaseRequest) -> str:
         return os.environ.get("CAP_HARNESS_CUROBO_PANDA_CONFIG", "franka.yml")
     if request.model == "yam_real":
         return _yam_real_robot_config()
+    if request.model == station.MODEL:
+        # One solver for all arms together, and one for each arm with the others locked.
+        return f"{station.MODEL}:{getattr(request, 'arm', '')}"
     value = os.environ.get("CAP_HARNESS_CUROBO_DUAL_CONFIG")
     if value and Path(value).is_file():
         return value
@@ -463,6 +508,23 @@ def _carve_robot_points(request: BaseRequest, robot: Any, points: np.ndarray) ->
     return _filter_robot_points(points, spheres, padding_m=margin)
 
 
+def _fixtures(request: BaseRequest) -> list[Any]:
+    """Obstacles that belong to the model of a station and need not be seen by a camera."""
+    if request.model != station.MODEL:
+        return []
+    from curobo.scene import Cuboid
+
+    return [Cuboid(name=name, **box) for name, box in station.fixtures().items()]
+
+
+def _scene_of(obstacle: Any | None, fixtures: list[Any]) -> Any | None:
+    if obstacle is None and not fixtures:
+        return None
+    from curobo.scene import Scene
+
+    return Scene(mesh=[] if obstacle is None else [obstacle], cuboid=fixtures)
+
+
 def _scene(request: BaseRequest, robot: Any | None = None) -> Any | None:
     if _collision_disabled(request.model):
         _LOGGER.warning(
@@ -470,14 +532,19 @@ def _scene(request: BaseRequest, robot: Any | None = None) -> Any | None:
             "observed scene is being discarded. Any plan returned is unsafe to execute."
         )
         return None
+    fixtures = _fixtures(request)
     if request.scene_points_base64 is None:
-        return None
+        return _scene_of(None, fixtures)
     points = np.asarray(decode_numpy(request.scene_points_base64), dtype=np.float32)
     if points.ndim != 2 or points.shape[1] != 3 or len(points) == 0:
         raise HTTPException(status_code=400, detail="scene points must have shape (N, 3)")
     if not np.all(np.isfinite(points)):
         raise HTTPException(status_code=400, detail="scene points must be finite")
     points = _drop_distant_points(points)
+    if fixtures:
+        points = station.drop_fixture_points(points)
+        if len(points) == 0:
+            return _scene_of(None, fixtures)
     if len(points) == 0:
         raise HTTPException(status_code=422, detail="scene contains no points in range")
     if robot is not None:
@@ -490,10 +557,10 @@ def _scene(request: BaseRequest, robot: Any | None = None) -> Any | None:
                 status_code=500, detail=f"robot point removal failed: {exc}"
             ) from exc
         if len(points) == 0:
+            if fixtures:
+                return _scene_of(None, fixtures)
             raise HTTPException(status_code=422, detail="scene contains only robot points")
     try:
-        from curobo.scene import Scene
-
         # PointCloud.get_mesh() silently uses cuRobo's 2 cm default pitch.
         # Preserve the public scene resolution so filtered 1 cm voxels do not
         # expand back into the robot and invalidate otherwise feasible goals.
@@ -501,9 +568,15 @@ def _scene(request: BaseRequest, robot: Any | None = None) -> Any | None:
             points,
             voxel_size_m=request.voxel_size_m,
         )
-        return Scene(mesh=[obstacle])
+        return _scene_of(obstacle, fixtures)
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"scene conversion failed: {exc}") from exc
+
+
+def _collision_cache(request: BaseRequest) -> dict[str, int]:
+    if request.model == station.MODEL:
+        return {"mesh": 1, "cuboid": len(station.fixtures())}
+    return {"mesh": 1}
 
 
 def _purge_scene_mesh_cache(planner: Any) -> None:
@@ -548,9 +621,9 @@ def _planner(request: BaseRequest) -> Any:
             from curobo.motion_planner import MotionPlanner, MotionPlannerCfg
 
             config = MotionPlannerCfg.create(
-                robot=robot,
+                robot=_robot_source(request, robot),
                 scene_model=None,
-                collision_cache={"mesh": 1},
+                collision_cache=_collision_cache(request),
                 # Kept on. If a specific pair ever turns out to be a false
                 # positive, name it in ``self_collision_ignore`` in the robot
                 # config rather than disabling the whole term.
@@ -563,6 +636,8 @@ def _planner(request: BaseRequest) -> Any:
             planner = MotionPlanner(config)
             planner.warmup(enable_graph=True, num_warmup_iterations=2)
             _PLANNERS[key] = planner
+        else:
+            _hold_locked_arms(request, planner)
         scene = _scene(request, planner)
         if scene is not None:
             _purge_scene_mesh_cache(planner)
@@ -581,10 +656,13 @@ def _ik_solver(request: BaseRequest) -> Any:
         if solver is None:
             from curobo.inverse_kinematics import InverseKinematics, InverseKinematicsCfg
 
+            # Without a scene at the start this solver has no collision checker at all, and
+            # refuses every later scene. The published clients send none; the station has one.
+            fixtures = station.fixtures() if request.model == station.MODEL else {}
             config = InverseKinematicsCfg.create(
-                robot=robot,
-                scene_model=None,
-                collision_cache={"mesh": 1},
+                robot=_robot_source(request, robot),
+                scene_model={"cuboid": fixtures} if fixtures else None,
+                collision_cache=_collision_cache(request),
                 num_seeds=32,
                 # Kept in step with the planner above. If IK screened
                 # self-collision while planning did not, IK would reject seeds
@@ -594,6 +672,8 @@ def _ik_solver(request: BaseRequest) -> Any:
             )
             solver = InverseKinematics(config)
             _IK_SOLVERS[robot] = solver
+        else:
+            _hold_locked_arms(request, solver)
         scene = _scene(request, solver)
         if scene is not None:
             # Same name-keyed mesh cache as the planner above, and _IK_SOLVERS
@@ -612,14 +692,46 @@ def _ik_solver(request: BaseRequest) -> Any:
         ) from exc
 
 
+def _joint_dimension(request: BaseRequest, arm: str) -> int:
+    if request.model == station.MODEL:
+        return len(station.arms()[arm]["joints"])
+    return JOINT_DIMENSIONS["yam_real" if request.model == "yam_real" else "robosuite"]
+
+
+def _validate_station(request: BaseRequest) -> None:
+    if not station.is_configured():
+        raise HTTPException(
+            status_code=503,
+            detail=f"the service was started without {station.ROBOT_DIR_VARIABLE}",
+        )
+    mismatch = station.base_mismatch(request.base_transforms)
+    if mismatch is not None:
+        raise HTTPException(status_code=400, detail=mismatch)
+    for arm, spec in station.arms().items():
+        if request.joint_names[arm] != spec["joints"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"joints of {arm} are {spec['joints']}, not {request.joint_names[arm]}",
+            )
+
+
+def _hand_link(request: BaseRequest, arm: str) -> str:
+    """Link whose pose is planned. The station's description says so, not its callers."""
+    if request.model == station.MODEL:
+        return station.arms()[arm]["hand_link"]
+    return request.end_effector_links[arm]
+
+
 def _validate(request: BaseRequest) -> tuple[str, ...]:
     arms = tuple(request.joint_positions)
-    joint_dimension = JOINT_DIMENSIONS["yam_real" if request.model == "yam_real" else "robosuite"]
     if not arms or set(request.joint_names) != set(arms):
         raise HTTPException(status_code=400, detail="joint mappings must share non-empty arms")
     if set(request.end_effector_links) != set(arms) or set(request.base_transforms) != set(arms):
         raise HTTPException(status_code=400, detail="robot context arm mappings do not match")
+    if request.model == station.MODEL:
+        _validate_station(request)
     for arm in arms:
+        joint_dimension = _joint_dimension(request, arm)
         joints = np.asarray(request.joint_positions[arm], dtype=np.float64)
         transform = np.asarray(request.base_transforms[arm], dtype=np.float64)
         joints_finite = bool(np.all(np.isfinite(joints)))
@@ -702,7 +814,8 @@ def _state(request: BaseRequest, planner: Any) -> Any:
     positions = np.concatenate([request.joint_positions[arm] for arm in ordered_arms])
     names = [name for arm in ordered_arms for name in request.joint_names[arm]]
     expected = list(planner.joint_names)
-    if set(names) != set(expected):
+    # A solver for one arm of the station has the others locked, so it wants fewer names.
+    if not set(expected) <= set(names):
         if len(ordered_arms) == 1 and len(expected) == 7:
             names = expected
         else:
@@ -744,7 +857,7 @@ def _joint_goal(request: PlanRequest, planner: Any) -> Any:
     if request.target.type != "joints" or request.target.joint_positions is None:
         raise HTTPException(status_code=400, detail="joint target is required")
     target = np.asarray(request.target.joint_positions, dtype=np.float64)
-    joint_dimension = JOINT_DIMENSIONS["yam_real" if request.model == "yam_real" else "robosuite"]
+    joint_dimension = _joint_dimension(request, request.arm)
     if target.shape != (joint_dimension,) or not np.all(np.isfinite(target)):
         raise HTTPException(
             status_code=400,
@@ -844,7 +957,7 @@ def _ordered_goal_poses(
     current: Any,
 ) -> tuple[dict[str, Any], list[str]]:
     """Complete partial bimanual pose goals with the inactive live tool pose."""
-    poses = {request.end_effector_links[arm]: _pose(target) for arm, target in targets.items()}
+    poses = {_hand_link(request, arm): _pose(target) for arm, target in targets.items()}
     ordered = list(getattr(planner, "tool_frames", ()))
     missing = [name for name in ordered if name not in poses]
     if missing:

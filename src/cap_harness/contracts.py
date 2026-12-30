@@ -12,14 +12,14 @@ import numpy as np
 from cap_harness.errors import ApiError, ErrorCode
 
 DEFAULT_EMBODIMENT = "robosuite"
-JOINT_DIMENSIONS: Mapping[str, int] = MappingProxyType(
-    {
-        "behavior": 7,
-        "libero": 7,
-        "robosuite": 7,
-        "yam_real": 6,
-    }
-)
+_JOINT_DIMENSIONS: dict[str, int | None] = {
+    "behavior": 7,
+    "libero": 7,
+    "robosuite": 7,
+    "yam_real": 6,
+}
+JOINT_DIMENSIONS: Mapping[str, int | None] = MappingProxyType(_JOINT_DIMENSIONS)
+_REGISTERED: set[str] = set()
 SUPPORTED_JOINT_DIMENSIONS = frozenset(JOINT_DIMENSIONS.values())
 JOINT_DIMENSION = JOINT_DIMENSIONS[DEFAULT_EMBODIMENT]
 DEFAULT_JOINT_NAMES = tuple(f"joint_{index}" for index in range(JOINT_DIMENSION))
@@ -31,7 +31,25 @@ def _non_empty_string(value: object, name: str) -> str:
     return value.strip()
 
 
-def _joint_dimension(embodiment: object) -> int:
+def register_embodiment(embodiment: str, joint_counts: Sequence[int]) -> None:
+    """Make a robot known that only its station can describe, with the joints of each arm.
+
+    Arms with different numbers of joints have no common dimension (``None``). Their vectors
+    are then checked against the joint names of the measured robot state only.
+    """
+    name = _non_empty_string(embodiment, "embodiment")
+    counts = {int(count) for count in joint_counts}
+    if not counts or min(counts) < 1:
+        raise ValueError("joint_counts must contain a positive number for each arm")
+    dimension = counts.pop() if len(counts) == 1 else None
+    if _JOINT_DIMENSIONS.setdefault(name, dimension) != dimension:
+        raise ValueError(
+            f"embodiment {name!r} is already known with {_JOINT_DIMENSIONS[name]} joints per arm"
+        )
+    _REGISTERED.add(name)
+
+
+def _joint_dimension(embodiment: object) -> int | None:
     normalized = _non_empty_string(embodiment, "embodiment")
     try:
         return JOINT_DIMENSIONS[normalized]
@@ -171,7 +189,7 @@ def _arm_vectors(
     value: Mapping[str, object] | object,
     name: str,
     *,
-    joint_dimension: int,
+    joint_dimension: int | None,
 ) -> Mapping[str, np.ndarray]:
     source: Mapping[str, object]
     if isinstance(value, Mapping):
@@ -228,7 +246,7 @@ def _arm_poses(
     else:
         # Preserve the invalid-data ValueError contract.
         raise ValueError(f"{name} must be a Pose or mapping of arm names to Pose")
-    source = _mapping(source, name, allow_empty=False)  # type: ignore[arg-type]
+    source = _mapping(source, name, allow_empty=True)  # type: ignore[arg-type]
     result: dict[str, Pose] = {}
     for arm, pose in source.items():
         if not isinstance(pose, Pose):
@@ -361,7 +379,10 @@ class RobotState:
         poses = _arm_poses(self.end_effector_poses, "end_effector_poses")
         grippers = _arm_grippers(self.gripper_positions, "gripper_positions")
         arms = set(positions)
-        if set(velocities) != arms or set(poses) != arms or set(grippers) != arms:
+        # An arm that carries no hand has joints but no end-effector pose. Only a robot that
+        # described itself (register_embodiment) can have one.
+        posed = arms if embodiment not in _REGISTERED else arms & set(poses)
+        if set(velocities) != arms or set(poses) != posed or set(grippers) != arms:
             raise ValueError("all RobotState per-arm mappings must have identical arm names")
         for arm in arms:
             if velocities[arm].shape != positions[arm].shape:
@@ -946,8 +967,6 @@ class RobotPlanningContext:
             arm: _string_tuple(value, f"joint_names[{arm!r}]", length=joint_dimension)
             for arm, value in raw_names.items()
         }
-        if any(len(value) not in SUPPORTED_JOINT_DIMENSIONS for value in names.values()):
-            raise ValueError("joint_names must contain 6 or 7 entries per arm")
         raw_transforms = _mapping(self.base_transforms, "base_transforms", allow_empty=False)
         raw_links = _mapping(self.end_effector_links, "end_effector_links", allow_empty=False)
         if set(raw_transforms) != set(names) or set(raw_links) != set(names):
@@ -1513,4 +1532,5 @@ __all__ = [
     "SynchronizedTrajectory",
     "TaskContext",
     "Trajectory",
+    "register_embodiment",
 ]

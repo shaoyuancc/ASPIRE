@@ -41,12 +41,15 @@ Every invocation creates a new directory and never overwrites an earlier run.
 - `episode/`: reset data and one exact action/robot-state record per simulator tick.
 - `evaluation/protocol.json`: optional summarized host-only protocol checks and witness step
   indices; it contains no raw native simulator state.
+- `evaluation/station.json` and `station/`: only for a [station](station.md), its own result and
+  record of the episode.
 - `trace/`: parent-linked program and provider spans with typed inputs and outputs.
 - `media/videos/`: one H.264 MP4 per camera, named `<camera>.mp4`. A frame is written per
   recorded step at the control rate (20 Hz on LIBERO-Pro and Robosuite; every third 30 Hz step on
-  BEHAVIOR-1K, so 10 fps), and `media/video-index.json` records the effective fps.
+  BEHAVIOR-1K, so 10 fps; 25 fps on a station), and `media/video-index.json` records the effective fps.
 - `media/keyframes/`: lossless RGB immediately before and after public motion API calls, plus one
-  depth NPY attached to the first such keyframe in the run.
+  depth NPY attached to the first such keyframe in the run. On a station, repeated `step()` calls
+  share one pair for each second.
 - `media/overlays/`: top-1 SAM mask rendered over RGB; raw masks are not retained.
 
 `run.json` records the backend names configured for the program; it does not assert service health.

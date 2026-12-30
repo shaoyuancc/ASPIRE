@@ -32,6 +32,11 @@ install_service_runtime(app)
 _ESTIMATOR: Any | None = None
 _GPU_SEMAPHORE = asyncio.Semaphore(1)
 
+#: The network knows one gripper, the Panda hand: how far it opens, and how far ahead of the
+#: returned pose the fingers touch the object.
+TRAINED_WIDTH_M = 0.08
+TRAINED_DEPTH_M = 0.1034
+
 
 class PlanPointCloudsRequest(BaseModel):
     pc_full_base64: str
@@ -41,6 +46,8 @@ class PlanPointCloudsRequest(BaseModel):
     filter_grasps: bool = True
     forward_passes: int = 1
     max_retries: int = 7
+    # Largest opening of the gripper that will use the grasps.
+    gripper_width_m: float = TRAINED_WIDTH_M
 
 
 class PlanResponse(BaseModel):
@@ -148,6 +155,28 @@ def _predict(
     return np.asarray([]), np.asarray([]), np.asarray([])
 
 
+def _predict_for_width(
+    full: np.ndarray,
+    segment: np.ndarray,
+    request: PlanPointCloudsRequest,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Predict grasps for a gripper that opens wider than the one the network was trained on.
+
+    The network cannot predict an opening above 0.08 m. The scene is therefore shrunk until the
+    wider gripper would be a Panda hand, and the contacts and the middle between the fingers
+    are scaled back. The distance from the returned pose to the contacts stays that of a Panda
+    hand, so the wire contract is the same for every width.
+    """
+    scale = TRAINED_WIDTH_M / request.gripper_width_m
+    grasps, scores, contacts = _predict(full * scale, segment * scale, request)
+    if not len(grasps):
+        return grasps, scores, contacts
+    grasps = np.array(grasps, copy=True)
+    depth = TRAINED_DEPTH_M * grasps[:, :3, 2]
+    grasps[:, :3, 3] = (grasps[:, :3, 3] + depth) / scale - depth
+    return grasps, scores, contacts / scale
+
+
 def _plan(request: PlanPointCloudsRequest) -> PlanResponse:
     full = np.asarray(_decode_numpy(request.pc_full_base64), dtype=np.float32)
     segment = np.asarray(_decode_numpy(request.pc_segment_base64), dtype=np.float32)
@@ -155,7 +184,10 @@ def _plan(request: PlanPointCloudsRequest) -> PlanResponse:
         raise HTTPException(status_code=400, detail="pc_full must have non-empty shape (N, 3)")
     if segment.ndim != 2 or segment.shape[1] != 3 or not len(segment):
         raise HTTPException(status_code=400, detail="pc_segment must have non-empty shape (N, 3)")
-    grasps, scores, contacts = _predict(full, segment, request)
+    if not np.isfinite(request.gripper_width_m) or request.gripper_width_m <= 0.0:
+        raise HTTPException(status_code=400, detail="gripper_width_m must be positive")
+    predict = _predict if request.gripper_width_m == TRAINED_WIDTH_M else _predict_for_width
+    grasps, scores, contacts = predict(full, segment, request)
     return PlanResponse(
         grasps_base64=_encode_numpy(grasps),
         scores_base64=_encode_numpy(scores),

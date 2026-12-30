@@ -123,7 +123,6 @@ class CuRoboProvider:
         arm: str = "primary",
         context: RobotPlanningContext,
     ) -> IKResult:
-        joint_dimension = JOINT_DIMENSIONS[robot_state.embodiment]
         error = self._validate_request(robot_state, target_pose, arm)
         if error is not None:
             return IKResult(
@@ -132,6 +131,7 @@ class CuRoboProvider:
                 error=error,
                 embodiment=robot_state.embodiment,
             )
+        joint_dimension = len(robot_state.joint_positions[arm])
         payload = self._base_payload(robot_state, context)
         payload.update(
             {"arm": arm, "target": self._encode_target(target_pose, robot_state.embodiment)}
@@ -254,7 +254,7 @@ class CuRoboProvider:
             waypoints = self._resample(
                 raw,
                 source_dt,
-                JOINT_DIMENSIONS[robot_state.embodiment],
+                len(robot_state.joint_positions[arm]),
                 time_dilation_factor=dilation,
             )
             gripper = robot_state.gripper_positions[arm]
@@ -346,7 +346,7 @@ class CuRoboProvider:
                 arm: self._resample(
                     decode_numpy(encoded[arm]),
                     source_dt,
-                    JOINT_DIMENSIONS[robot_state.embodiment],
+                    len(robot_state.joint_positions[arm]),
                     time_dilation_factor=dilation,
                 )
                 for arm in targets
@@ -494,7 +494,7 @@ class CuRoboProvider:
                     message="target pose and robot state frames do not match",
                 )
         else:
-            joint_dimension = JOINT_DIMENSIONS[state.embodiment]
+            joint_dimension = len(state.joint_positions[arm])
             try:
                 joints = np.asarray(target, dtype=np.float64)
             except (TypeError, ValueError):

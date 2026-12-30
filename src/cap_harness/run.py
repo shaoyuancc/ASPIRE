@@ -83,8 +83,8 @@ def run_program(
     allow_motion: bool = False,
 ) -> RunOutcome:
     """Run an episode, using its task horizon when max_steps is not supplied."""
-    if benchmark not in {"behavior", "libero-pro", "robosuite", "yam_real"}:
-        raise ValueError("benchmark must be behavior, libero-pro, robosuite, or yam_real")
+    if benchmark not in {"behavior", "libero-pro", "robosuite", "station", "yam_real"}:
+        raise ValueError("benchmark must be behavior, libero-pro, robosuite, station, or yam_real")
     if init_mode not in {"saved", "seeded"}:
         raise ValueError("init_mode must be 'saved' or 'seeded'")
     if init_mode != "saved" and benchmark != "libero-pro":
@@ -113,6 +113,15 @@ def run_program(
         metadata = registry.resolve(suite, task_id)
         adapter_type = BehaviorAdapter
         extension_allowlist = BEHAVIOR_PUBLIC_TOOL_NAMES
+    elif benchmark == "station":
+        from .registry import STATION_PUBLIC_TOOL_NAMES
+        from .station.adapter import StationAdapter
+        from .station.registry import StationTaskRegistry
+
+        registry = StationTaskRegistry()
+        metadata = registry.resolve(suite, task_id)
+        adapter_type = StationAdapter
+        extension_allowlist = STATION_PUBLIC_TOOL_NAMES
     elif benchmark == "yam_real":
         from .registry import YAM_REAL_PUBLIC_TOOL_NAMES
         from .yam_real.adapter import YamRealAdapter
@@ -167,7 +176,10 @@ def run_program(
         capture_videos=capture_videos,
         providers=provider_capabilities,
         # Isaac renders at 30 Hz; every third frame keeps videos at 10 fps.
-        video_frame_stride=BEHAVIOR_VIDEO_FRAME_STRIDE if benchmark == "behavior" else 1,
+        # A station says how often its cameras are read.
+        video_frame_stride=BEHAVIOR_VIDEO_FRAME_STRIDE
+        if benchmark == "behavior"
+        else getattr(metadata, "image_stride", 1),
         step_video=benchmark != "yam_real",
     )
     adapter: object | None = None
@@ -257,6 +269,10 @@ def run_program(
                 recorder.frequency = adapter.control_frequency
             else:
                 adapter = adapter_type(**adapter_kwargs)
+            if benchmark == "station":
+                # The video files are opened by the reset, at this rate.
+                recorder.frequency = 1.0 / metadata.control_dt
+                recorder.step_keyframe_every = round(recorder.frequency)
         with recorder.timing.measure("reset"):
             adapter.reset(metadata, seed)
         # Take the embodiment's real control rate before anything is recorded:
@@ -267,6 +283,16 @@ def run_program(
         rate = getattr(adapter, "control_frequency", None)
         if rate:
             recorder.frequency = float(rate)
+        if benchmark == "station":
+            # Known only once the server has started the episode.
+            camera = adapter.get_observation().cameras[adapter.default_camera]
+            recorder.update_identity(
+                capture={
+                    "camera_width": camera.rgb.shape[1],
+                    "camera_height": camera.rgb.shape[0],
+                },
+                providers={"segmentation": "exact" if adapter.exact_perception else "sam3"},
+            )
         if benchmark == "robosuite" and metadata.task_name in {
             "two_arm_lift",
             "two_arm_handover",
@@ -297,7 +323,24 @@ def run_program(
             recorder,
             "sam3",
         )
-        contact_graspnet = TracedProvider(ContactGraspNetProvider(), recorder, "contact_graspnet")
+        if benchmark == "station" and adapter.exact_perception:
+            from .station.segmentation import ExactSegmentationProvider
+
+            segmentation = TracedProvider(
+                ExactSegmentationProvider(adapter.episode), recorder, "exact"
+            )
+        hand = adapter.gripper if benchmark == "station" else None
+        contact_graspnet = TracedProvider(
+            ContactGraspNetProvider(
+                **(
+                    {"gripper_width_m": hand["max_opening"], "fingertip_m": hand["fingertip"]}
+                    if hand
+                    else {}
+                )
+            ),
+            recorder,
+            "contact_graspnet",
+        )
         if benchmark == "behavior":
             from .contracts import MotionStrategy
 
@@ -324,7 +367,7 @@ def run_program(
                     base_url=os.environ.get("CAP_HARNESS_CUROBO_URL", DEFAULT_CUROBO_URL),
                     **(
                         {"control_period_s": adapter.control_period_s}
-                        if benchmark == "yam_real"
+                        if benchmark in {"station", "yam_real"}
                         else {}
                     ),
                 ),
@@ -353,6 +396,8 @@ def run_program(
                 integrated_pose_planning_providers={"curobo-integrated": curobo},
                 default_camera=adapter.native_env.config.camera.role
                 if benchmark == "yam_real"
+                else adapter.default_camera
+                if benchmark == "station"
                 else "agentview",
                 recorder=recorder,
             )
@@ -365,6 +410,8 @@ def run_program(
         sanitized_stdout = redact(execution.stdout)
         (recorder.root / "logs/program.stdout").write_text(str(sanitized_stdout), encoding="utf-8")
         (recorder.root / "logs/program.stderr").write_text("", encoding="utf-8")
+        if benchmark == "station" and execution.error is not None:
+            adapter.program_error = execution.error.message
         task_success = adapter.check_success()  # type: ignore[attr-defined]
         save_protocol_evidence(bool(task_success))
         if recorder.terminal_reason == "step_limit":

@@ -41,6 +41,7 @@ Simulators are bootstrapped independently and never require LIBERO first:
 ```bash
 scripts/bootstrap_libero.sh       # -> .venv-libero   (client-only)
 scripts/bootstrap_robosuite.sh    # -> .venv-robosuite (client-only)
+UV_PROJECT_ENVIRONMENT=.venv-station uv sync --frozen --python 3.12 --extra station  # -> .venv-station (client-only)
 scripts/bootstrap_behavior.sh     # -> .venv-behavior  (Python 3.11, Isaac Sim 5.1; datasets with --accept-dataset-tos)
 ```
 

@@ -21,7 +21,7 @@ independent of what its worker ran before it:
   closing GL contexts in one process is the classic place for a driver-side
   leak, and a bounded worker lifetime bounds the exposure.
 
-Only LIBERO-Pro and Robosuite support worker reuse. BEHAVIOR tears down its
+LIBERO-Pro, Robosuite and a station support worker reuse. BEHAVIOR tears down its
 Isaac runtime on close and must keep using one fresh process per episode.
 """
 
@@ -274,6 +274,10 @@ def _task_horizon(benchmark: str, suite: str, task_id: int) -> int:
         from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
         stated = RobosuiteTaskRegistry().resolve(suite, task_id).horizon
+    elif benchmark == "station":
+        from cap_harness.station.registry import StationTaskRegistry
+
+        stated = StationTaskRegistry().resolve(suite, task_id).horizon
     else:
         stated = None
     return int(stated) if stated else DEFAULT_MAX_STEPS
@@ -305,9 +309,9 @@ def run_seeds(
     Results stream to ``results_jsonl`` as they land, so an interrupted sweep
     leaves the seeds it finished on disk rather than nothing at all.
     """
-    if benchmark not in {"libero-pro", "robosuite"}:
+    if benchmark not in {"libero-pro", "robosuite", "station"}:
         raise ValueError(
-            f"run-batch does not accept {benchmark}: only libero-pro and robosuite "
+            f"run-batch does not accept {benchmark}: only libero-pro, robosuite and station "
             "support worker reuse. Use a fresh `cap-harness run` process for each episode."
         )
     if init_mode not in {"saved", "seeded"}:

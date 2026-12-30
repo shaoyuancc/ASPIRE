@@ -9,21 +9,21 @@ For BEHAVIOR-1K (R1 Pro on Isaac Sim) use the sibling folder
 [behavior/SKILL.md](behavior/SKILL.md). It is a **different protocol**, not just different
 prompts: those tasks are long-horizon, so each seed grows its own policy one code block at a
 time, and the campaign freezes a skill library rather than a program. Everything below is for
-the tabletop benchmarks (LIBERO-Pro, Robosuite).
+the tabletop benchmarks (LIBERO-Pro, Robosuite, Station).
 
 Use this skill to run a coordinated debugging campaign over any list of CaP benchmark tasks.
 No external baseline code or baseline output directory is used. Runs use
 the benchmark's own `--init-mode` (LIBERO: `seeded`, so development seeds 51–65 and the
-held-out partition are distinct scenes; Robosuite uses `saved`).
+held-out partition are distinct scenes; Robosuite and Station use `saved`).
 
 ## Setup
 
 1. Complete benchmark setup for the target embodiment (`docs/libero-pro.md`,
-   or `docs/robosuite.md`), including the pinned environment (for LIBERO:
+   `docs/robosuite.md`, or `docs/station.md`), including the pinned environment (for LIBERO:
    `scripts/bootstrap_libero.sh` → `.venv-libero`) and SAM3 authentication.
 2. Export the benchmark environment variables (for LIBERO: `LIBERO_CONFIG_PATH="$PWD/.libero"`,
    `MUJOCO_GL=egl`, `PYOPENGL_PLATFORM=egl`, `EGL_PLATFORM=device`,
-   `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`).
+   `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`; for Station: `STATION_SOCKET` and `PYTHONPATH`).
 3. Start perception services (`scripts/supervise_services.sh`) and a persistent coordinator
    session.
 4. Read `docs/api-reference.md`, `docs/run-artifacts.md`, and
@@ -41,7 +41,7 @@ held-out partition are distinct scenes; Robosuite uses `saved`).
    `python3 .claude/skills/iterative-debugging/scripts/gen_progress.py`.
    For Robosuite, append `--dev-seeds $(seq 101 125) --unseen-seeds $(seq 126 130)
    --heldout-count 100` to initialization. LIBERO defaults remain development 51–65,
-   unseen-check 66–80, and held-out 1–50. Read the assigned development seeds, unseen-check
+   unseen-check 66–80, and held-out 1–50; Station uses them too. Read the assigned development seeds, unseen-check
    seeds, and HELDOUT_COUNT from `campaign.json`, preserving those settings when resuming.
 2. Follow [main-agent-prompt.md](main-agent-prompt.md) as coordinator. You are also the
    curriculum: choose each round's tasks from what the library can currently teach, and record

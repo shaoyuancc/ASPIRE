@@ -369,6 +369,11 @@ class RunRecorder:
         self.depth_saved = False
         self.overlay_index = 0
         self.event_index = self.call_index = self.keyframe_index = 0
+        #: Ticks between keyframes of single step() calls; 0 keeps those of every call. Long
+        #: episodes need it: a program that steps for ten minutes at 50 Hz would write 14 GB.
+        self.step_keyframe_every = 0
+        self._next_step_keyframe = 0
+        self._keep_step_keyframes = True
         self.finalized = False
         self.identity = {
             "schema_version": SCHEMA_VERSION,
@@ -391,6 +396,14 @@ class RunRecorder:
             "providers": dict(providers or {}),
             "environment_sha256": os.environ.get("CAP_HARNESS_ENVIRONMENT_SHA256"),
         }
+        atomic_json(self.root / "run.json", self.identity)
+
+    def update_identity(
+        self, *, capture: Mapping[str, object], providers: Mapping[str, object]
+    ) -> None:
+        """Correct run.json with what only the started environment could tell."""
+        self.identity["capture"].update(capture)
+        self.identity["providers"].update(providers)
         atomic_json(self.root / "run.json", self.identity)
 
     def save_program(self, path: Path) -> None:
@@ -433,6 +446,15 @@ class RunRecorder:
         """Persist summarized host-only evaluation without exposing native state."""
         atomic_json(self.root / "evaluation/protocol.json", evidence)
 
+    def save_station_result(self, result: Mapping[str, object]) -> None:
+        """Persist what a station server says about the finished episode.
+
+        Its success is the only reward a station gives: 0 or 1, or a share for a task with
+        many parts, so that programs which solve a task in part can be compared.
+        """
+        self.cumulative_reward = float(result.get("success") or 0.0)
+        atomic_json(self.root / "evaluation/station.json", result)
+
     @contextlib.contextmanager
     def span(self, name: str, *, category: str, inputs: object) -> Iterator[_Span]:
         self.call_index += 1
@@ -449,7 +471,8 @@ class RunRecorder:
                 self.serializer,
                 state,
                 self,
-                capture_segmentation=category == "provider" and name.startswith("sam3."),
+                capture_segmentation=category == "provider"
+                and name.startswith(("sam3.", "exact.")),
             )
         except BaseException as exc:
             self.serializer.dump(
@@ -523,6 +546,12 @@ class RunRecorder:
     def keyframe(self, label: str) -> None:
         if self.last_observation is None:
             return
+        if label == "before-step":
+            self._keep_step_keyframes = self.step_count >= self._next_step_keyframe
+            if self._keep_step_keyframes:
+                self._next_step_keyframe = self.step_count + self.step_keyframe_every
+        if label in {"before-step", "after-step"} and not self._keep_step_keyframes:
+            return
         with self.timing.measure("keyframe"):
             self._keyframe(label)
 
@@ -563,6 +592,7 @@ class RunRecorder:
     def _segmentation_overlay(self, result: SegmentationSet) -> None:
         segmentations = result.segmentations[:5]
         first = segmentations[0]
+        provider = "exact" if result.diagnostics.get("provider") == "exact" else "sam3"
         camera = next(
             (
                 item
@@ -616,7 +646,7 @@ class RunRecorder:
         self.overlay_index += 1
         directory = self.root / "media/overlays"
         directory.mkdir(parents=True, exist_ok=True)
-        stem = f"sam3-{self.overlay_index:06d}-{_component(first.camera_name)}"
+        stem = f"{provider}-{self.overlay_index:06d}-{_component(first.camera_name)}"
         from PIL import Image, ImageDraw
 
         image = Image.fromarray(overlay)

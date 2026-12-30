@@ -60,6 +60,12 @@ class RobosuiteAdapter:
     #: states the actuator can hold.
     gripper_holds_intermediate = False
 
+    #: Ticks a trajectory may take to settle on its last waypoint, and ticks a jaw
+    #: motion is given. Both are times, so an embodiment with another control rate
+    #: states its own.
+    trajectory_settle_steps = TRAJECTORY_MAX_STEPS_PER_WAYPOINT
+    gripper_steps = 30
+
     BASE_FRAME = "robot0_base"
     SECONDARY_BASE_FRAME = "robot1_base"
 
@@ -555,7 +561,7 @@ class RobosuiteAdapter:
             arm: float(np.max(np.abs(final.robot_state.joint_positions[arm] - values[-1])))
             for arm, values in positions.items()
         }
-        for _ in range(TRAJECTORY_MAX_STEPS_PER_WAYPOINT - 1):
+        for _ in range(self.trajectory_settle_steps - 1):
             if max(errors.values()) <= TRAJECTORY_TOLERANCE_RAD:
                 break
             result = self.step(RobotAction(commands(count - 1)))
@@ -648,6 +654,7 @@ class RobosuiteAdapter:
                         "joint_position",
                         self._joint_targets.get(arm, state.joint_positions[arm]),
                         normalized[arm],
+                        embodiment=self.embodiment,
                     )
                     for arm in self.arms
                 }
@@ -691,7 +698,7 @@ class RobosuiteAdapter:
         self._gripper_targets[arm] = numeric
         result: StepResult | None = None
         final: Observation | None = None
-        for _step_index in range(30):
+        for _step_index in range(self.gripper_steps):
             result = self.step(
                 RobotAction(
                     {

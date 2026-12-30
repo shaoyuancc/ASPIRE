@@ -11,6 +11,7 @@ from cap_harness.registry import (
     LIBERO_PUBLIC_TOOL_NAMES,
     ROBOSUITE_PUBLIC_TOOL_NAMES,
     SHARED_PUBLIC_TOOL_NAMES,
+    STATION_PUBLIC_TOOL_NAMES,
     ToolRegistry,
 )
 from cap_harness.runtime import _SAFE_CONSTRUCTORS
@@ -271,6 +272,7 @@ def test_api_reference_tracks_registered_surfaces_and_is_linked() -> None:
         BEHAVIOR_PUBLIC_TOOL_NAMES,
         LIBERO_PUBLIC_TOOL_NAMES,
         ROBOSUITE_PUBLIC_TOOL_NAMES,
+        STATION_PUBLIC_TOOL_NAMES,
     )
 
     documented_constructors = set(

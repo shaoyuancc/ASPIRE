@@ -9,16 +9,17 @@ Use this skill for intensive debugging of difficult tasks — Evolutionary Searc
 multi-candidate search finds strategies the single-pass fix loop misses. It builds on the
 `iterative-debugging` skill: each task's fix loop `fix_code.py` (when present) is the baseline
 to beat, seeded verbatim as `candidate_A`. LIBERO-Pro runs use `--init-mode seeded` so
-development seeds 51–65 and held-out seeds 1–50 are distinct scenes.
+development seeds 51–65 and held-out seeds 1–50 are distinct scenes. Station runs use the same
+seeds with `--init-mode saved`.
 
 ## Setup
 
 1. Complete benchmark setup for the target embodiment (`docs/libero-pro.md`,
-   or `docs/robosuite.md`), including the pinned environment (for LIBERO:
+   `docs/robosuite.md`, or `docs/station.md`), including the pinned environment (for LIBERO:
    `scripts/bootstrap_libero.sh` → `.venv-libero`) and SAM3 authentication.
 2. Export the benchmark environment variables (for LIBERO: `LIBERO_CONFIG_PATH="$PWD/.libero"`,
    `MUJOCO_GL=egl`, `PYOPENGL_PLATFORM=egl`, `EGL_PLATFORM=device`,
-   `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`).
+   `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1`; for Station: `STATION_SOCKET` and `PYTHONPATH`).
 3. Start perception services (`scripts/supervise_services.sh`) and a persistent coordinator
    session.
 4. Confirm the Fix Loop experiment has produced `fix_code.py` (and a baseline held-out rate)
@@ -32,7 +33,7 @@ development seeds 51–65 and held-out seeds 1–50 are distinct scenes.
    `(benchmark, suite, task_id)` cases) and follow
    [main-agent-prompt.md](main-agent-prompt.md) as the coordinator.
 2. Fill [subagent-prompt.md](subagent-prompt.md) once per task and dispatch subagents on the
-   available worker GPUs.
+   available worker GPUs. With one GPU, follow the coordinator guide's Single-GPU Operating Mode.
 3. Subagents read the experiment-specific companion skills under [skills/](skills/) when
    generating candidates, iterate with [scripts/evosearch_eval.py](scripts/evosearch_eval.py),
    and run the Stage 2 held-out evaluation themselves with the shared

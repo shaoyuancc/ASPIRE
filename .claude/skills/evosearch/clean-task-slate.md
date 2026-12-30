@@ -11,6 +11,7 @@ Use this before rerunning a task or suite.
 3. Check target GPU availability before launching a new candidate batch.
 4. Verify perception services on ports 8114–8116 or let the coordinator preflight start them.
 5. Keep Evolutionary Search debug seeds (51–65) separate from the final held-out eval
-   (seeds 1–50), and keep `--init-mode seeded` on every run.
+   (seeds 1–50), and keep `--init-mode seeded` on every run
+   (Station: `saved`).
 6. Do not promote candidate-specific tricks into shared skills unless they pass the coordinator
    review criteria.

@@ -140,9 +140,19 @@ def _stated_horizon(benchmark: str, suite: str, task_id: int) -> int:
             from cap_harness.robosuite.registry import RobosuiteTaskRegistry
 
             stated = RobosuiteTaskRegistry().resolve(suite, task_id).horizon
+        elif benchmark == "station":
+            from cap_harness.station.registry import StationTaskRegistry
+
+            stated = StationTaskRegistry().resolve(suite, task_id).horizon
         else:
             stated = None
     except ImportError as exc:
+        if benchmark == "station":
+            # Its tasks are far from 1000 ticks, and only its server knows how long they are.
+            raise SystemExit(
+                f"cannot ask the station for the length of {suite} ({exc}); run this script with "
+                ".venv-station/bin/python, or pass --max-steps"
+            ) from exc
         # Do NOT swallow this. Run under the benchmark's own interpreter
         # (e.g. .venv-robosuite/bin/python); under a bare `python3` the registry is
         # not importable, the horizon silently falls back to 1000, and Stage 2 --
@@ -245,7 +255,7 @@ def git_commit() -> str | None:
     return result.stdout.strip() or None
 
 
-def read_seed_outcome(run_dir: Path) -> dict | None:
+def read_seed_outcome(run_dir: Path, benchmark: str = "") -> dict | None:
     outcome_path = run_dir / "outcome.json"
     if not outcome_path.is_file():
         return None
@@ -253,13 +263,25 @@ def read_seed_outcome(run_dir: Path) -> dict | None:
         outcome = json.loads(outcome_path.read_text())
     except (OSError, ValueError):
         return None
-    return {
+    trial = {
         "program_ok": bool(outcome.get("program_ok")),
         "task_success": bool(outcome.get("task_success")),
         "termination_reason": outcome.get("termination_reason"),
         "steps_executed": outcome.get("steps_executed"),
         "run_dir": str(run_dir),
     }
+    if benchmark == "station":
+        # The share of a task's parts that succeeded, because all of them seldom do.
+        trial["cumulative_reward"] = float(outcome.get("cumulative_reward") or 0.0)
+    return trial
+
+
+def mean_reward(manifest: dict) -> float | None:
+    """Mean share of success over a station's trials; None for the other benchmarks."""
+    rewards = [row.get("cumulative_reward") for row in manifest["results"].values()]
+    if not rewards or None in rewards:
+        return None
+    return round(sum(rewards) / len(rewards), 6)
 
 
 def find_run_dir(log_text: str, results_base: Path, seed: int) -> Path | None:
@@ -330,7 +352,8 @@ def record_trial(
     the runner reported, so a batched sweep and a per-seed loop cannot disagree
     about what a seed did.
     """
-    trial = read_seed_outcome(run_dir) if run_dir else None
+    benchmark = manifest.get("identity", {}).get("benchmark", "")
+    trial = read_seed_outcome(run_dir, benchmark) if run_dir else None
     if trial is None:
         print(f"seed {seed:02d}: NO ARTIFACT exit={exit_code}", flush=True)
         return False
@@ -471,6 +494,9 @@ def finish(
     manifest["pass_rate"] = (
         round(manifest["passes"] / manifest["trials"], 6) if manifest["trials"] else 0.0
     )
+    reward = mean_reward(manifest)
+    if reward is not None:
+        manifest["mean_reward"] = reward
     manifest["status"] = "complete" if manifest["trials"] == len(seeds) else "partial"
     manifest["updated_at"] = now()
     write_json_atomic(manifest_path, manifest)
@@ -494,7 +520,8 @@ def finish(
         )
     print(
         f"run={manifest['run_id']} status={manifest['status']} passes={manifest['passes']}/"
-        f"{manifest['trials']} manifest={manifest_path}"
+        f"{manifest['trials']}{'' if reward is None else f' mean_reward={reward:.1%}'} "
+        f"manifest={manifest_path}"
     )
     return 1 if missing_artifacts or manifest["status"] != "complete" else 0
 
@@ -505,8 +532,10 @@ def main() -> int:
         args.init_mode = "seeded" if args.benchmark == "libero-pro" else "saved"
     if args.workers < 1:
         raise SystemExit("--workers must be at least 1")
-    if args.workers > 1 and args.benchmark not in {"libero-pro", "robosuite"}:
-        raise SystemExit("worker reuse only supports libero-pro and robosuite; use --workers 1")
+    if args.workers > 1 and args.benchmark not in {"libero-pro", "robosuite", "station"}:
+        raise SystemExit(
+            "worker reuse only supports libero-pro, robosuite and station; use --workers 1"
+        )
     if args.init_mode != "saved" and args.benchmark != "libero-pro":
         raise SystemExit(
             "init_mode 'seeded' is only supported for the libero-pro benchmark; "

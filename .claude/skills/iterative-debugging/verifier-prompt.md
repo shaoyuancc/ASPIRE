@@ -23,7 +23,7 @@
 You are verifying whether a proposed robot-manipulation skill actually carries the knowledge it
 claims. You are working on:
 
-- BENCHMARK: `<benchmark>` (LIBERO-Pro or Robosuite)
+- BENCHMARK: `<benchmark>` (LIBERO-Pro, Robosuite or Station)
 - CAP_HARNESS and INIT_MODE: copy the assigned benchmark profile, not another task's files.
 - SUITE: `<full suite name>`
 - TASK_ID: `<task id>`

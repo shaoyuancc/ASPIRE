@@ -7,7 +7,8 @@ description: Minimal initial observation step for fix loop tasks. Captures autho
 
 The executable and init mode below are **LIBERO's**; use whatever your task assignment specifies.
 Robosuite differs: it runs from `.venv-robosuite` and requires `--init-mode saved`, because
-`seeded` is a LIBERO-only mode the harness rejects elsewhere.
+`seeded` is a LIBERO-only mode the harness rejects elsewhere. Station runs from `.venv-station`,
+also with `--init-mode saved`.
 
 Capture development seed 51 with the scene-snapshot program:
 
@@ -20,6 +21,7 @@ Robosuite run. BEHAVIOR uses its separate `behavior/` workflow.
 |---|---|---|---|
 | `libero-pro` | `.venv-libero/bin/cap-harness` | `seeded` | `agentview`, `robot0_eye_in_hand` |
 | `robosuite` | `.venv-robosuite/bin/cap-harness` | `saved` | `agentview`, `robot0_eye_in_hand` |
+| `station` | `.venv-station/bin/cap-harness` | `saved` | read from the station (`docs/station.md`) |
 
 ```bash
 TASK_DIR="$RUN_ROOT/$BENCHMARK/$SUITE/task_$TASK_ID"

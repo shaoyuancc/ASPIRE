@@ -27,6 +27,7 @@ python3 .claude/skills/iterative-debugging/scripts/init_run.py \
 ```
 
 LIBERO keeps the existing defaults: development 51–65, unseen-check 66–80, held-out 1–50.
+Station uses the same. Its task comes from the station itself (`docs/station.md`).
 Read `dev_seeds`, `unseen_seeds`, and `heldout_count` from `$RUN_ROOT/campaign.json` when
 assigning or resuming work. Pass them as DEV_SEEDS, UNSEEN_SEEDS, and HELDOUT_COUNT. Keep
 existing run settings.
@@ -112,9 +113,9 @@ done
 
 | Port | Service | Needed by |
 |---|---|---|
-| 8114 | SAM3 | every benchmark |
-| 8115 | Contact-GraspNet | libero-pro, robosuite |
-| 8116 | PyRoki | libero-pro, robosuite |
+| 8114 | SAM3 | every benchmark (not a station whose runs use exact masks) |
+| 8115 | Contact-GraspNet | libero-pro, robosuite, station |
+| 8116 | PyRoki | libero-pro, robosuite, station |
 | 8118 | cuRobo | programs that select a cuRobo strategy; the robosuite bimanual gate |
 
 BEHAVIOR-1K campaigns use only 8114 and 8115 and their own guide,
@@ -552,7 +553,7 @@ something promoted into the library is harmful.
 
 ## Stage 2: Held-Out Evaluation (seeds 1–$HELDOUT_COUNT) — run by the coordinator
 
-Set `VALIDATION_WORKERS=4` for LIBERO-Pro or Robosuite. BEHAVIOR must use
+Set `VALIDATION_WORKERS=4` for LIBERO-Pro, Robosuite or Station. BEHAVIOR must use
 `VALIDATION_WORKERS=1` and its own benchmark guide: Isaac shutdown requires a fresh process
 for every episode, not a reusable batch worker.
 
@@ -584,6 +585,8 @@ and an explicit reduced count remains supported). The script runs each seed with
 and records an immutable manifest under
 `$RUN_ROOT/$BENCHMARK/$SUITE/task_$TASK_ID/validation/runs/<run_id>/` (videos, rollout results,
 and per-seed logs included). Freeze the selected policy throughout evaluation.
+For Station, run the script with `.venv-station/bin/python`; the manifest also has `mean_reward`,
+the mean share of the task's parts that succeeded. Use it wherever this guide compares a pass rate.
 Never send evaluation failures back for development tuning. Disclose any reuse of
 a previously exercised evaluation partition. Regenerate progress after it finishes.
 A task is `done` only with all `$HELDOUT_COUNT` held-out results on disk.
@@ -603,6 +606,9 @@ those assume one subagent per free GPU:
   needs an episode asks you for it and you run it.
 - Budget by measured episode cost. A full development partition of a slow simulator can take over an hour
   of wall clock; plan the day around that.
+- Station: an episode can take as long as the task itself. Measure one before the first
+  sweep, find with a low `--max-steps` how many `--workers` still make a sweep faster, and run every
+  sweep that may last longer than a command is allowed to in the background.
 
 ---
 ## LIBERO Suite Name Collision Warning

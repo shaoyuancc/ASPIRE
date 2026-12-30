@@ -15,13 +15,13 @@ parameter to the Agent tool with `subagent_type: "general-purpose"` and
 
 ## Task Assignment
 
-BENCHMARK: <libero-pro|robosuite>
+BENCHMARK: <libero-pro|robosuite|station>
 SUITE:     <full suite name, e.g. libero_goal_swap>
 TASK_ID:   <integer task id>
 GPU:       <assigned simulation GPU>
 RUN_ROOT:  <campaign root, e.g. outputs/runs/2026-07-09_14-32-00>
 
-MAX_STEPS: <campaign comparison limit; default 1000 unless explicitly configured>
+MAX_STEPS: <campaign comparison limit; default 1000 unless explicitly configured; Station: the length of the task>
 DEV_SEEDS: <development seed list from campaign.json>
 UNSEEN_SEEDS: <unseen-check seed list from campaign.json>
 HELDOUT_COUNT: <heldout_count from campaign.json; coordinator-owned seeds 1..N>
@@ -104,7 +104,9 @@ This contract applies unchanged when `BENCHMARK` is `libero-pro` or `robosuite` 
 default for every simulation benchmark). LIBERO-specific examples include the listed `inner.*`
 state and BDDL-derived geometry. Robosuite-specific examples also include `env.sim.*`, raw
 model/data/robot/observable objects, `_check_success()`, and reward access, whether reached
-directly or through a wrapper, alias, or reflection.
+directly or through a wrapper, alias, or reflection. It applies to `station` as well: the
+station's client (`station_link`), its socket, and the records and results of episodes are outside
+of what a program may use.
 
 This is a provenance rule, not only an API-name ban:
 
@@ -130,7 +132,7 @@ This is a provenance rule, not only an API-name ban:
                 execute_trajectory(trajectory), move_to_joints(target),
                 move_to_pose(target_pose), go_home(), step(action)
   Gripper:      open_gripper(), close_gripper(), set_gripper(position)
-  Extensions:   libero.get_task_metadata() / robosuite... (metadata only)
+  Extensions:   libero.get_task_metadata() / robosuite... / station... (metadata only)
 
 `get_task_context().language` is the only reliable source for the actual goal — especially for
 LIBERO `_task` suites where the task name is misleading.
@@ -143,6 +145,16 @@ Public arm names are `primary` and, when present, `secondary`. Check
 `robosuite.get_controller_metadata()["controllable_gripper_arms"]` before gripper calls:
 Wipe has a fixed tool. Use public joint-position commands to hold that tool for snapshot
 keyframes. Task, robot, and controller metadata come from the documented public extensions.
+
+For Station, nothing about the robot is fixed: read the arm names, cameras, grippers, limits and
+the control rate from `station.get_controller_metadata()`, and the frame from
+`get_robot_state().base_frame`. If the task context lists `held_parts`, no function moves those
+parts. `docs/station.md` says which key holds what, and how step limits
+and hand-built commands differ. A camera name in the examples of the skill library is the one of
+its benchmark: use the cameras of your station instead. On a station
+the measure is the share of the task's parts that succeeded (`cumulative_reward` in
+`outcome.json`, details in `evaluation/station.json`): use the mean share where this template
+counts passed seeds.
 
 **venv:** run `cap-harness` as `$CAP_HARNESS` (see Benchmark Profiles below). Never repair the
 pinned environment with ad hoc dependency upgrades.
@@ -181,13 +193,13 @@ Every command below is written with these five variables. Set them once, from th
 `$BENCHMARK`, and use them verbatim afterwards. (`behavior` has its own template:
 [behavior/subagent-prompt.md](behavior/subagent-prompt.md).)
 
-| | `libero-pro` | `robosuite` |
-|---|---|---|
-| `CAP_HARNESS` | `.venv-libero/bin/cap-harness` | `.venv-robosuite/bin/cap-harness` |
-| `INIT_MODE` | `seeded` | `saved` (`seeded` is a LIBERO-only switch) |
-| Default seeds | development 51–65; unseen-check 66–80; held-out 1–50 | development 101–125; unseen-check 126–130; held-out 1–100 |
-| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) |
-| `RUN_ENV` | `LIBERO_CONFIG_PATH=$PWD/.libero MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` |
+| | `libero-pro` | `robosuite` | `station` |
+|---|---|---|---|
+| `CAP_HARNESS` | `.venv-libero/bin/cap-harness` | `.venv-robosuite/bin/cap-harness` | `.venv-station/bin/cap-harness` |
+| `INIT_MODE` | `seeded` | `saved` (`seeded` is a LIBERO-only switch) | `saved` |
+| Default seeds | development 51–65; unseen-check 66–80; held-out 1–50 | development 101–125; unseen-check 126–130; held-out 1–100 | development 51–65; unseen-check 66–80; held-out 1–50 |
+| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) | `8114 8115 8116` (add `8118` for cuRobo programs; `8114` is not needed with exact masks) |
+| `RUN_ENV` | `LIBERO_CONFIG_PATH=$PWD/.libero MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` | `STATION_SOCKET=$STATION_SOCKET` (the station draws its images outside of the run) |
 
 Use the coordinator's seed assignment from `campaign.json`, including when resuming an existing
 run; the defaults above do not replace its saved settings. For the launch commands below, set
