@@ -11,7 +11,8 @@ description: End-to-end guide for running the Evolutionary Search-style iterativ
 
 ### Benchmark environment
 Commands and camera names in this guide are LIBERO's. For Station, use the values of its column in
-the Benchmark Profiles table of the subagent prompt, and `docs/station.md`. A task of Station has
+the Benchmark Profiles table of the subagent prompt, and `docs/station.md`. With `EXACT_STATE: yes`
+in your prompt, `docs/station-state.md` goes before this guide. A task of Station has
 many objects, so the budget of motion calls in §8 holds for each object and not for the program.
 Between two candidates that score alike, the ranking decides.
 

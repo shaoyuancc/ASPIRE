@@ -132,8 +132,10 @@ schema.
 | `extension` | `libero.get_controller_metadata()` | Action dimension/bounds, arms, cameras, frequency/period, controller, gripper and joint-command semantics, action modes |
 | `extension` | `robosuite.get_task_metadata()` | `arms`, `camera_names`, `environment`, `family`, `language`, `robots`, `suite_name`, task identity |
 | `extension` | `robosuite.get_controller_metadata()` | Action dimension/bounds, arms, base frame, cameras, frequency/period, controller, controllable grippers, action modes |
-| `extension` | `station.get_task_metadata()` | `arms`, `camera_names`, `default_camera`, `counts`, `family`, `horizon`, `language`, `objects`, `observe`, `seconds`, `suite_name`, task identity; `held_parts` if the robot has parts that no function moves |
+| `extension` | `station.get_task_metadata()` | `arms`, `camera_names`, `default_camera`, `counts`, `family`, `horizon`, `language`, `objects`, `observe`, `access`, `seconds`, `suite_name`, task identity; `held_parts` if the robot has parts that no function moves |
 | `extension` | `station.get_controller_metadata()` | Action dimension/bounds, arms, base poses and frame, cameras and the arms that carry them, frequency/period, controller, embodiment, controllable grippers with their opening, force and fingertips, home angles, joint range/speed/acceleration limits, action modes |
+| `extension` | `station.get_state()` | Only in runs whose settings show the exact state: `time` and the station's own arrays with the pose, speed and condition of every object. See [Station with the exact state](station-state.md) |
+| `extension` | `station.get_object_points(name=None)` | Only in the same runs: a `PointCloud` on the whole surface of one object, or a mapping with those of all objects by name |
 | `extension` | `behavior.get_task_metadata()` | `activity_name`, `arms`, `camera_names`, `family`, `instance_id`, `language`, `scene_model`, `suite_name`, `support_prompt`, `target_prompt`, task identity |
 | `extension` | `behavior.get_controller_metadata()` | Action dimension/bounds, arms, base frame `odom`, `base_pose`, cameras, frequency/period, controller, controllable grippers, `torso_positions`, `torso_lower_bounds`, `torso_upper_bounds` |
 | `extension` | `behavior.get_base_pose()` | `(x, y, yaw)` of the base footprint in `odom` |

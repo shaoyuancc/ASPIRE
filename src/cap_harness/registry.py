@@ -80,6 +80,10 @@ STATION_PUBLIC_TOOL_NAMES = frozenset(
 )
 """Nonprivileged metadata extensions of a robot station behind a server."""
 
+STATION_STATE_TOOL_NAMES = frozenset({"station.get_state", "station.get_object_points"})
+"""The exact state of the objects. The adapter has these only if the settings of the run let
+policies see it, see docs/station-state.md."""
+
 _APPROVED_EMBODIMENT_PREFIXES = (
     "behavior.",
     "station.",

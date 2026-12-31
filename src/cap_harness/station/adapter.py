@@ -7,15 +7,15 @@ or the real hardware. The server holds the arms to their speed and acceleration
 limits, and nothing beyond what it measures is available here.
 
 The robot is not named here: its parts, joints, limits and cameras come from the
-server when an episode starts. It needs at least one arm and one camera with colour
-and depth. The public API moves arms and the parallel jaws on them. Other parts, such
+server when an episode starts. It needs at least one arm, and a camera with colour and
+depth or the exact state of the objects. The public API moves arms and the parallel jaws on them. Other parts, such
 as a mobile base, a lift or a hand with fingers, keep their last command, and the
 task context names them.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 import os
 from types import MappingProxyType
 from typing import Any
@@ -27,6 +27,7 @@ from cap_harness.contracts import (
     CameraObservation,
     ExecutionResult,
     Observation,
+    PointCloud,
     Pose,
     RobotAction,
     RobotPlanningContext,
@@ -54,6 +55,18 @@ SETTLE_S, GRIPPER_S = 6.0, 1.5
 REACH_M = 1.6
 """Points further than this from every base, along any axis, are not sent to the planners. More
 than a table-top arm with its gripper reaches; a larger robot would need a larger value."""
+
+
+def _load_array_methods() -> None:
+    """NumPy imports the code of these methods when they are first called.
+
+    A program may not import, so the first call would fail if it came from a program.
+    """
+    array = np.ones((2, 2))
+    for name in ("min", "max", "sum", "mean", "any", "all", "prod", "std", "var"):
+        getattr(array, name)()
+    array.clip(0, 1)
+    repr(array)
 
 
 class _Connection:
@@ -110,6 +123,8 @@ class StationAdapter(RobosuiteAdapter):
         #: Why the program gave up, for the station's own record of the episode.
         self.program_error: str | None = None
         self._cameras: dict[str, CameraObservation] = {}
+        self._things: Mapping[str, PointCloud] = {}
+        self._things_time = -1.0
         self._image_stride = 1
         self._live = False
 
@@ -129,19 +144,24 @@ class StationAdapter(RobosuiteAdapter):
 
     @property
     def camera_names(self) -> tuple[str, ...]:
-        return tuple(self.about["cameras"])
+        """Those that a program gets images of. Without images the station names its cameras too."""
+        shown = {"color", "depth"} <= set(self.about["observe"])
+        return tuple(self.about["cameras"]) if shown else ()
 
     @property
-    def default_camera(self) -> str:
-        """The first camera that stands still, else one that no arm moves, else the first."""
+    def default_camera(self) -> str | None:
+        """The first camera that stands still, else one that no arm moves, else the first.
+
+        None in a run without images.
+        """
         mounts = self._camera_mounts()
         still = [name for name, mount in mounts.items() if mount is None]
         free = [name for name, mount in mounts.items() if mount not in self.arms]
-        return (still + free + list(mounts))[0]
+        return next(iter(still + free + list(mounts)), None)
 
     def _camera_mounts(self) -> dict[str, str | None]:
         carrier = self._parts().carrier
-        return {name: carrier(camera["on"]) for name, camera in self.about["cameras"].items()}
+        return {name: carrier(self.about["cameras"][name]["on"]) for name in self.camera_names}
 
     @property
     def gripper(self) -> Mapping[str, Any] | None:
@@ -203,6 +223,8 @@ class StationAdapter(RobosuiteAdapter):
         self._seed = seed
         self._metadata = metadata  # type: ignore[assignment]
         self._read_about(episode.about)
+        if self.exact_perception:
+            _load_array_methods()
         self.result = self.program_error = None
         self._elapsed_steps = 0
         self._last_reward = None
@@ -220,6 +242,7 @@ class StationAdapter(RobosuiteAdapter):
             },
         )
         self._cameras = {}
+        self._things, self._things_time = {}, -1.0
         self._receive(episode.observe(images=True))
         self._held = self._layout.holding_commands(self._raw())
         state = self.get_robot_state()
@@ -273,10 +296,11 @@ class StationAdapter(RobosuiteAdapter):
         if not all("color" in image and "depth" in image for image in images.values()):
             images = {}
         if not images:
-            if not self._cameras:
+            if not self._cameras and not self.exact_perception:
                 raise RuntimeError(
-                    "this harness needs the station's colour and depth images: start the "
-                    "server with `color` and `depth` among the observations"
+                    "this harness needs the station's colour and depth images or the exact "
+                    "state: start the server with `color` and `depth`, or with `state`, among "
+                    "the observations"
                 )
             return
         if any(
@@ -313,6 +337,55 @@ class StationAdapter(RobosuiteAdapter):
         if self.result is None and (self._live or old):
             self._receive(self.episode.observe(images=True))
         return self._observation()
+
+    @property
+    def get_state(self) -> Callable[[], Mapping[str, object]] | None:
+        """The function `station.get_state()`, only if the settings of the run show the state."""
+        return self._read_state if self.exact_perception else None
+
+    @property
+    def get_object_points(self) -> Callable[..., PointCloud | Mapping[str, PointCloud]] | None:
+        """The function `station.get_object_points()`, under the same condition."""
+        return self._read_object_points if self.exact_perception else None
+
+    def _refresh(self) -> None:
+        """With a running clock, the scene has gone on since the last message."""
+        if self._live and self.result is None:
+            self._receive(self.episode.observe(images=False))
+
+    def _read_state(self) -> Mapping[str, object]:
+        """The exact state of the objects now: the station's own arrays, by name, and the time."""
+        self._refresh()
+        state: dict[str, object] = {"time": self.current_time_s}
+        for name, value in self._raw().get("state", {}).items():
+            array = np.array(value, copy=True)
+            array.setflags(write=False)
+            state[name] = array if array.ndim else array.item()
+        return MappingProxyType(state)
+
+    def _read_object_points(self, name: str | None = None) -> PointCloud | Mapping[str, PointCloud]:
+        """Points on the whole surface of one object, or of all of them by name."""
+        self._refresh()
+        if self._live or self._things_time != self.current_time_s:
+            self._things = MappingProxyType(
+                {
+                    thing["name"]: PointCloud(points=thing["points"], frame=self.BASE_FRAME)
+                    for thing in self.episode.surfaces()
+                }
+            )
+            self._things_time = self.current_time_s
+        if name is None:
+            return self._things
+        if name not in self._things:
+            raise ValueError(f"no object {name!r}. There are: {', '.join(self._things)}")
+        return self._things[name]
+
+    def planning_points(self) -> np.ndarray | None:
+        """What planners keep away from in a run without images; None where depth shows it."""
+        if self.camera_names:
+            return None
+        things = self._read_object_points()
+        return np.concatenate([cloud.points for cloud in things.values()])  # type: ignore[union-attr]
 
     def native_step(self, action: RobotAction) -> StepResult:
         self._require_env()
@@ -508,6 +581,8 @@ class StationAdapter(RobosuiteAdapter):
                 "default_camera": self.default_camera,
                 "objects": self.about.get("objects", ()),
                 "observe": tuple(self.about.get("observe", ())),
+                # What the agents get besides, during development. Programs never get it.
+                "access": self.about.get("access"),
                 **self._held_parts(),
             }
         )

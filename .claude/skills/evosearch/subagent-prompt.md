@@ -20,6 +20,7 @@ SUITE:      <full suite name>
 TASK_ID:    <integer task id>
 GPU:        <assigned simulation GPU>
 TASKSHORT:  <short_unique_name_for_logs>
+EXACT_STATE: <Station only: yes if its settings have `state` under `observe`, else no>
 BASELINE_RATE: <e.g. "16% (50 seeds)">   # from the fix loop — what we're trying to beat
 EVOSEARCH_DIR: outputs/evosearch             # change to outputs/evosearch_rerun for a clean rerun
 EVALDIR:    outputs/evosearch_eval           # change to outputs/evosearch_eval_rerun for a clean rerun
@@ -72,7 +73,7 @@ The commands below are LIBERO-Pro's. For another benchmark, use the values of it
 | Harness | `.venv-libero/bin/cap-harness` | `.venv-station/bin/cap-harness` |
 | Python for `evosearch_eval.py` and `run_validation.py` | `python3` | `.venv-station/bin/python` |
 | `--init-mode` | `seeded` | `saved` |
-| Services | 8114, 8115, 8116 | the same, and 8118 for cuRobo programs; 8114 is not needed with exact masks |
+| Services | 8114, 8115, 8116 | the same, and 8118 for cuRobo programs; 8114 is not needed with exact masks; only 8116 and 8118 without images |
 | Cameras | `agentview`, `robot0_eye_in_hand` | read from the station: `docs/station.md` |
 | Length of an episode | 1000 ticks | that of the task; do not pass `--max-steps` |
 | Episodes at once in `run_validation.py` | one | pass `--workers`, with the number that your coordinator found to be fastest |
@@ -131,6 +132,10 @@ This is a provenance rule, not only an API-name ban:
 - Before saving `evosearch_best_code.py`, audit every task-dependent constant. If a candidate or
   its strategy used forbidden information, quarantine that candidate and all results derived
   from it; never rewrite it to hide its provenance or run it in Stage 2.
+
+**With EXACT_STATE: yes**, read `docs/station-state.md` before anything else. Programs may then use
+the exact state of the objects, perhaps in the place of images. That page has the functions, the
+rules for constants and how to look at a failure, and it goes before this template.
 
 ---
 

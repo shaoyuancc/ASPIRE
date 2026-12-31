@@ -101,7 +101,8 @@ timeout 600 <cap-harness run ...> > "$LOG" 2>&1
 ps aux | grep -c "[c]ap-harness run"        # expect 0 between batches
 ```
 
-On Station an episode can take longer than that: see `docs/station.md`.
+On Station an episode can take longer than that: see `docs/station.md`. If its programs see the exact
+state, `docs/station-state.md` says what takes the place of images and prompts.
 
 If perception suddenly fails across seeds that used to work, check
 `validation-artifacts/service-logs/sam3.log` for `torch.OutOfMemoryError` before touching prompts.

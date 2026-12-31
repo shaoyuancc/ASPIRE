@@ -42,8 +42,21 @@ for camera_name in observation.cameras:
     report["cameras"].append(camera_name)
 
 probe_camera = PROBE_CAMERA
-if probe_camera is None and context.family == "station":
-    probe_camera = station.get_task_metadata()["default_camera"]
+if context.family == "station":
+    station_task = station.get_task_metadata()
+    if probe_camera is None:
+        probe_camera = station_task["default_camera"]
+    if "state" in station_task["observe"]:
+        # This run shows the exact state, with or without images: see docs/station-state.md.
+        report["state"] = station.get_state()
+        report["object_points"] = {}
+        clouds = station.get_object_points()
+        for name in clouds:
+            points = clouds[name].points
+            report["object_points"][name] = {
+                "low": points.min(axis=0).tolist(),
+                "high": points.max(axis=0).tolist(),
+            }
 if probe_camera is None:
     for candidate in ("agentview", "head", "top"):
         if candidate in report["cameras"]:
@@ -53,7 +66,7 @@ if probe_camera is None:
         probe_camera = report["cameras"][0]
 report["probe_camera"] = probe_camera
 
-for prompt in PROBE_PROMPTS:
+for prompt in PROBE_PROMPTS if probe_camera is not None else []:
     probe = {"prompt": prompt, "ok": False, "num_masks": 0, "scores": [], "boxes": []}
     segmented = segment_text(probe_camera, prompt)
     if segmented.ok:

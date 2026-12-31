@@ -29,6 +29,8 @@ claims. You are working on:
 - TASK_ID: `<task id>`
 - GPU: `<N>`
 - VERIFY_DIR: `<campaign root>/verification/<benchmark>__<suite>__task_<task id>`
+- EXACT_STATE: `<Station only: yes if its settings have state under observe, else no>`. With `yes`,
+  read `docs/station-state.md` first. It goes before this template
 
 Another agent already debugged this task and proposed skills from what it learned. **You must not
 see its answer.** Your job is to solve the task using only the shared skill library plus those

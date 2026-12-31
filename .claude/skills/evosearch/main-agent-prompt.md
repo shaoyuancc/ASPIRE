@@ -131,7 +131,9 @@ default.)
 ### 3. Dispatch subagents
 
 For a benchmark other than LIBERO-Pro, brief the subagent with its row of the Benchmark Profiles
-table in the template.
+table in the template. For a station whose settings have `state` under `observe`, write
+`EXACT_STATE: yes` into it; `docs/station-state.md` then goes before this guide, also for the services
+that must be up.
 
 Use a high-capability model for Evolutionary Search's multi-candidate trace diagnosis and
 cross-iteration refinement.

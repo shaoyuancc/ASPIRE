@@ -25,6 +25,7 @@ MAX_STEPS: <campaign comparison limit; default 1000 unless explicitly configured
 DEV_SEEDS: <development seed list from campaign.json>
 UNSEEN_SEEDS: <unseen-check seed list from campaign.json>
 HELDOUT_COUNT: <heldout_count from campaign.json; coordinator-owned seeds 1..N>
+EXACT_STATE: <Station only: yes if its settings have `state` under `observe`, else no>
 
 Working directory: $REPO_ROOT (the CaP harness repository root)
 
@@ -119,6 +120,10 @@ This is a provenance rule, not only an API-name ban:
   its strategy used forbidden information, quarantine it, leave `fix_code.py` absent, and report
   the result as invalid; never rewrite it to hide its provenance.
 
+**With EXACT_STATE: yes**, read `docs/station-state.md` before anything else. Programs may then use
+the exact state of the objects, perhaps in the place of images. That page has the functions, the
+rules for constants and how to look at a failure, and it goes before this template.
+
 **ALLOWED APIs** (the only tools available to robot programs — signatures in
 `docs/api-reference.md`):
 
@@ -206,7 +211,7 @@ Every command below is written with these five variables. Set them once, from th
 | `CAP_HARNESS` | `.venv-libero/bin/cap-harness` | `.venv-robosuite/bin/cap-harness` | `.venv-station/bin/cap-harness` |
 | `INIT_MODE` | `seeded` | `saved` (`seeded` is a LIBERO-only switch) | `saved` |
 | Default seeds | development 51–65; unseen-check 66–80; held-out 1–50 | development 101–125; unseen-check 126–130; held-out 1–100 | development 51–65; unseen-check 66–80; held-out 1–50 |
-| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) | `8114 8115 8116` (add `8118` for cuRobo programs; `8114` is not needed with exact masks) |
+| `SERVICE_PORTS` | `8114 8115 8116` | `8114 8115 8116` (add `8118` for cuRobo programs) | `8114 8115 8116` (add `8118` for cuRobo programs; `8114` is not needed with exact masks; `8116 8118` without images, see `docs/station-state.md`) |
 | `RUN_ENV` | `LIBERO_CONFIG_PATH=$PWD/.libero MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1 MUJOCO_EGL_DEVICE_ID=$GPU` | `MUJOCO_GL=egl PYOPENGL_PLATFORM=egl EGL_PLATFORM=device MUJOCO_EGL_DEVICE_ID=$GPU` | `STATION_SOCKET=$STATION_SOCKET` (the station draws its images outside of the run) |
 
 Use the coordinator's seed assignment from `campaign.json`, including when resuming an existing

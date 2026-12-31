@@ -206,6 +206,8 @@ class CapApi:
         observation = self._adapter.get_observation()
         if camera_names is not None:
             names = (camera_names,) if isinstance(camera_names, str) else tuple(camera_names)
+            if not observation.cameras:
+                raise ValueError("this run has no camera images, see get_observation().cameras")
             if not names or any(name not in observation.cameras for name in names):
                 raise ValueError("camera_names must name cameras present in the observation")
             observation = Observation(
@@ -1581,6 +1583,8 @@ class CapApi:
             ("plan_standoff_pose", "geometry"),
             ("plan_approach_pose", "geometry"),
             ("base_pose_is_free", "geometry"),
+            ("get_state", "state"),
+            ("get_object_points", "geometry"),
         )
         # A station's robot has a name of its own; its extensions do not follow it.
         namespace = getattr(self._adapter, "extension_namespace", None)
@@ -1613,7 +1617,11 @@ class CapApi:
         voxel_size_m: float = 0.01,
         target_point_cloud: PointCloud | None = None,
     ) -> PlanningScene:
-        """Fuse public RGB-D observations without reading native simulator geometry."""
+        """Fuse public RGB-D observations without reading native simulator geometry.
+
+        An adapter whose run shows the exact state gives the points itself, on the surfaces of
+        the objects, through ``planning_points()``. It returns None where depth images are used.
+        """
         observation = self.get_observation()
         frame = observation.robot_state.base_frame
         if target_point_cloud is not None and target_point_cloud.frame != frame:
@@ -1621,7 +1629,10 @@ class CapApi:
                 f"target point cloud is in frame {target_point_cloud.frame!r}, expected {frame!r}"
             )
         clouds: list[np.ndarray] = []
-        for camera_name, camera in observation.cameras.items():
+        exact = getattr(self._adapter, "planning_points", lambda: None)()
+        if exact is not None:
+            clouds.append(exact)
+        for camera_name, camera in observation.cameras.items() if exact is None else ():
             # Only cameras that know where they are can contribute. A camera
             # whose pose is expressed in its own optical frame -- an uncalibrated
             # one, with no transform into the base frame -- cannot be fused into

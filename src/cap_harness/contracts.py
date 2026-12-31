@@ -477,7 +477,9 @@ class Observation:
     timestamp_s: float | None = None
 
     def __post_init__(self) -> None:
-        raw_cameras = _mapping(self.cameras, "cameras", allow_empty=False)
+        # A robot that described itself (register_embodiment) may show the exact state instead.
+        described = getattr(self.robot_state, "embodiment", None) in _REGISTERED
+        raw_cameras = _mapping(self.cameras, "cameras", allow_empty=described)
         cameras: dict[str, CameraObservation] = {}
         for name, camera in raw_cameras.items():
             if not isinstance(camera, CameraObservation):

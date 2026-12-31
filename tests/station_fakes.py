@@ -183,6 +183,12 @@ class FakeEpisode:
                 "position": place[:3, 3].copy(),
                 "rotation": place[:3, :3].copy(),
             }
+        if "state" in self.about["observe"]:
+            out["state"] = {
+                "block_position": np.array(list(OBJECTS.values())),
+                "block_in_use": np.array([True, True]),
+                "blocks_done": np.array(0),
+            }
         if images and "color" in self.about["observe"]:
             self.image_ticks.append(self.ticks)
             matrix = [[FOCAL, 0, WIDTH / 2], [0, FOCAL, HEIGHT / 2], [0, 0, 1]]
@@ -242,6 +248,14 @@ class FakeEpisode:
                 {"name": name, "words": ["block"], "mask": mask, "box": list(map(int, box))}
             )
         return found
+
+    def surfaces(self):
+        if "state" not in self.about["observe"]:
+            raise RuntimeError("this experiment does not show the exact state")
+        self.surface_calls = getattr(self, "surface_calls", 0) + 1
+        x, y = (a.ravel() for a in np.meshgrid(*[np.linspace(-SIZE, SIZE, 21)] * 2))
+        tile = np.concatenate([np.stack([x, y, np.full(len(x), z)], 1) for z in (0.0, 0.1)])
+        return [{"name": n, "words": ["block"], "points": tile + p} for n, p in OBJECTS.items()]
 
     def finish(self, error=None, play_out=False):
         if self.result is None:

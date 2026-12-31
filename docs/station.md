@@ -117,7 +117,8 @@ Everything that depends on the robot is looked up at run time:
 **Perception.** With camera images only, segmentation is SAM3, as for every benchmark. If the
 settings of the run let policies see the true state, `segment_text()` and `segment_points()` return
 exact masks from the station instead: same types, score 1, largest first, not limited to five, and
-labelled with the name of the object. `run.json` says `"segmentation": "exact"`, overlays are named
+labelled with the name of the object. Two more functions then give the state itself, and a run may have
+no images at all: [Station with the exact state](station-state.md). `run.json` says `"segmentation": "exact"`, overlays are named
 `exact-*.png`, and port 8114 is not needed. Depth, geometry, grasps and motion stay the same.
 
 **What counts.** A task has many parts. An episode has a success, the share of them that succeeded
@@ -139,7 +140,7 @@ labelled with the name of the object. `run.json` says `"segmentation": "exact"`,
 If the station keeps the result to itself, as when a finished program is scored, `task_success` is
 `null`.
 
-Limits: at least one arm and one camera with colour and depth, no functions for bases, lifts or
+Limits: at least one arm, and a camera with colour and depth or the exact state, no functions for bases, lifts or
 hands with fingers, one position command for each joint of an arm, and all arms of a station in one
 planner model. Points further than 1.6 m from every arm base are not sent to the planners.
 

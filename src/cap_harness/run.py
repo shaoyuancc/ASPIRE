@@ -114,14 +114,15 @@ def run_program(
         adapter_type = BehaviorAdapter
         extension_allowlist = BEHAVIOR_PUBLIC_TOOL_NAMES
     elif benchmark == "station":
-        from .registry import STATION_PUBLIC_TOOL_NAMES
+        from .registry import STATION_PUBLIC_TOOL_NAMES, STATION_STATE_TOOL_NAMES
         from .station.adapter import StationAdapter
         from .station.registry import StationTaskRegistry
 
         registry = StationTaskRegistry()
         metadata = registry.resolve(suite, task_id)
         adapter_type = StationAdapter
-        extension_allowlist = STATION_PUBLIC_TOOL_NAMES
+        # The adapter has the second ones only if the settings of the run show the state.
+        extension_allowlist = STATION_PUBLIC_TOOL_NAMES | STATION_STATE_TOOL_NAMES
     elif benchmark == "yam_real":
         from .registry import YAM_REAL_PUBLIC_TOOL_NAMES
         from .yam_real.adapter import YamRealAdapter
@@ -286,13 +287,16 @@ def run_program(
             recorder.frequency = float(rate)
         if benchmark == "station":
             # Known only once the server has started the episode.
-            camera = adapter.get_observation().cameras[adapter.default_camera]
+            images = adapter.get_observation().cameras
+            size = images[adapter.default_camera].rgb.shape if images else (None, None)
+            segmented = "exact" if adapter.exact_perception else "sam3"
             recorder.update_identity(
-                capture={
-                    "camera_width": camera.rgb.shape[1],
-                    "camera_height": camera.rgb.shape[0],
+                capture={"camera_width": size[1], "camera_height": size[0]},
+                providers={
+                    "segmentation": segmented if images else "none",
+                    "exact_state": adapter.exact_perception,
+                    **({} if images else {"grasping": ()}),
                 },
-                providers={"segmentation": "exact" if adapter.exact_perception else "sam3"},
             )
         if benchmark == "robosuite" and metadata.task_name in {
             "two_arm_lift",
@@ -330,6 +334,8 @@ def run_program(
             segmentation = TracedProvider(
                 ExactSegmentationProvider(adapter.episode), recorder, "exact"
             )
+        # A station may show the exact state and no images.
+        blind = benchmark == "station" and not adapter.camera_names
         hand = adapter.gripper if benchmark == "station" else None
         contact_graspnet = TracedProvider(
             ContactGraspNetProvider(
@@ -393,8 +399,8 @@ def run_program(
                 }
             api = CapApi(
                 adapter,
-                segmentation_provider=segmentation,
-                grasp_providers={"contact-graspnet": contact_graspnet},
+                segmentation_provider=None if blind else segmentation,
+                grasp_providers={} if blind else {"contact-graspnet": contact_graspnet},
                 ik_providers=ik_providers,
                 trajectory_planning_providers={"curobo": curobo},
                 integrated_pose_planning_providers={"curobo-integrated": curobo},

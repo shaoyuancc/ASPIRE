@@ -27,7 +27,9 @@ python3 .claude/skills/iterative-debugging/scripts/init_run.py \
 ```
 
 LIBERO keeps the existing defaults: development 51–65, unseen-check 66–80, held-out 1–50.
-Station uses the same. Its task comes from the station itself (`docs/station.md`).
+Station uses the same. Its task comes from the station itself (`docs/station.md`). If its settings
+have `state` under `observe`, programs may use the exact state of the objects: read
+`docs/station-state.md`, which goes before this guide, and write `EXACT_STATE: yes` into every template.
 Read `dev_seeds`, `unseen_seeds`, and `heldout_count` from `$RUN_ROOT/campaign.json` when
 assigning or resuming work. Pass them as DEV_SEEDS, UNSEEN_SEEDS, and HELDOUT_COUNT. Keep
 existing run settings.
@@ -113,8 +115,8 @@ done
 
 | Port | Service | Needed by |
 |---|---|---|
-| 8114 | SAM3 | every benchmark (not a station whose runs use exact masks) |
-| 8115 | Contact-GraspNet | libero-pro, robosuite, station |
+| 8114 | SAM3 | every benchmark (not a station whose runs use exact masks or have no images) |
+| 8115 | Contact-GraspNet | libero-pro, robosuite, station (not one whose runs have no images) |
 | 8116 | PyRoki | libero-pro, robosuite, station |
 | 8118 | cuRobo | programs that select a cuRobo strategy; the robosuite bimanual gate |
 

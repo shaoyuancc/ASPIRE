@@ -51,6 +51,7 @@ TERMINATION_REASONS = {
 #: default was ~16% of a recorded episode's wall clock.
 PNG_COMPRESS_LEVEL = 1
 _PARENT: contextvars.ContextVar[str | None] = contextvars.ContextVar("trace_parent", default=None)
+_STATE_TOOL = "station.get_state"
 _SECRET_KEY = re.compile(r"authorization|cookie|credential|password|secret|token", re.IGNORECASE)
 _SECRET_TEXT = re.compile(r"(?i)\b(?:bearer\s+\S+|hf_[A-Za-z0-9]{12,})")
 
@@ -268,15 +269,18 @@ class _Span:
         state: dict[str, bool],
         recorder: RunRecorder,
         *,
+        name: str,
         capture_segmentation: bool,
     ) -> None:
         self.path, self.serializer, self.state = path, serializer, state
+        self.name = name
         self.recorder = recorder
         self.capture_segmentation = capture_segmentation
 
     def output(self, value: object, *, ok: bool = True) -> object:
         with self.recorder.timing.measure("trace_write"):
-            self.serializer.dump(self.path / "output.json", value)
+            kept = self.recorder.thinned_state(self.path) if self.name == _STATE_TOOL else None
+            self.serializer.dump(self.path / "output.json", value if kept is None else kept)
         if self.capture_segmentation and isinstance(value, SegmentationSet):
             self.recorder.segmentation_overlay(value)
         self.state["ok"] = ok
@@ -374,6 +378,7 @@ class RunRecorder:
         self.step_keyframe_every = 0
         self._next_step_keyframe = 0
         self._keep_step_keyframes = True
+        self._state_kept: tuple[int, str] | None = None
         self.finalized = False
         self.identity = {
             "schema_version": SCHEMA_VERSION,
@@ -471,6 +476,7 @@ class RunRecorder:
                 self.serializer,
                 state,
                 self,
+                name=name,
                 capture_segmentation=category == "provider"
                 and name.startswith(("sam3.", "exact.")),
             )
@@ -491,6 +497,19 @@ class RunRecorder:
                 duration_s=time.monotonic() - started,
             )
             _PARENT.reset(token)
+
+    def thinned_state(self, path: Path) -> object | None:
+        """What to write in the place of an exact state, or None to write all of it.
+
+        It has thousands of numbers, and a program may read it at every step of a long episode.
+        One a second is kept, as of the keyframes of single steps.
+        """
+        if self._state_kept is not None:
+            step, call = self._state_kept
+            if self.step_count == step or self.step_count < step + self.step_keyframe_every:
+                return {"$type": "ExactState", "step_index": self.step_count, "last_kept": call}
+        self._state_kept = (self.step_count, path.name)
+        return None
 
     def before_step(self, action: RobotAction) -> None:
         del action
@@ -544,7 +563,7 @@ class RunRecorder:
             self.keyframe("reset")
 
     def keyframe(self, label: str) -> None:
-        if self.last_observation is None:
+        if self.last_observation is None or not self.last_observation.cameras:
             return
         if label == "before-step":
             self._keep_step_keyframes = self.step_count >= self._next_step_keyframe

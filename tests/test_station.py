@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 from types import ModuleType
 
@@ -24,7 +25,11 @@ from cap_harness.contracts import (
 )
 from cap_harness.errors import ApiError, ErrorCode
 from cap_harness.providers.curobo import CuRoboProvider
-from cap_harness.registry import STATION_PUBLIC_TOOL_NAMES, ToolRegistry
+from cap_harness.registry import (
+    STATION_PUBLIC_TOOL_NAMES,
+    STATION_STATE_TOOL_NAMES,
+    ToolRegistry,
+)
 from cap_harness.run import run_program
 from cap_harness.runtime import ProgramExecutor
 from cap_harness.station import ExactSegmentationProvider, StationAdapter
@@ -33,13 +38,16 @@ from cap_harness.station.registry import (
     StationTaskRegistry,
 )
 from tests.station_fakes import (
+    HEIGHT,
     MIXED,
     MOBILE,
     NO_GRIPPER,
     OBJECTS,
     ONE_ARM,
     SIX_JOINTS,
+    SIZE,
     TWO_ARMS,
+    WIDTH,
     FakeStation,
     Robot,
 )
@@ -169,9 +177,10 @@ def test_images_come_at_25_hz_and_are_fresh_when_asked_for(station):
     assert episode.ticks == 3
 
 
-def test_images_are_required(station):
+def test_images_or_the_exact_state_are_required(station):
     with pytest.raises(RuntimeError, match="colour and depth"):
-        _adapter(station, observe=("state",))
+        _adapter(station, observe=())
+    assert _adapter(station, observe=("state",)).get_observation().cameras == {}
 
 
 def test_interpolated_plan_respects_the_speed_limits_and_settles(station):
@@ -374,6 +383,102 @@ def test_programs_reach_only_the_public_tools(station):
         assert not executor.execute_program(source).ok
 
 
+ALL_TOOLS = STATION_PUBLIC_TOOL_NAMES | STATION_STATE_TOOL_NAMES
+
+
+def test_the_state_is_there_only_if_the_run_shows_it(station):
+    for observe in (("color", "depth"), ("state", "color", "depth"), ("state",)):
+        adapter = _adapter(station, observe=observe)
+        api = CapApi(adapter, segmentation_provider=None, default_camera=adapter.default_camera)
+        tools = api.register_tools(ToolRegistry(public_extension_allowlist=ALL_TOOLS))
+        extensions = {name for name in tools.public_tools() if "." in name}
+        assert extensions == (ALL_TOOLS if "state" in observe else STATION_PUBLIC_TOOL_NAMES)
+        asked = ProgramExecutor(tools).execute_program(
+            "state = station.get_state()\n"
+            "cloud = station.get_object_points('block2')\n"
+            "result = (state['time'], state['blocks_done'], float(state['block_position'][1][0]),"
+            " cloud.frame, estimate_geometry(cloud).pose.position[0],"
+            " len(station.get_object_points()))"
+        )
+        assert asked.ok is ("state" in observe), asked.error
+        if asked.ok:
+            assert asked.result[:4] == (0.0, 0, OBJECTS["block2"][0], "station")
+            assert asked.result[4] == pytest.approx(OBJECTS["block2"][0], abs=1e-6)
+            assert asked.result[5] == len(OBJECTS)
+
+
+def test_arrays_can_be_used_in_a_fresh_process():
+    """NumPy loads some methods at their first call, which a program is not allowed to do."""
+    code = """
+import sys
+from types import ModuleType
+from tests.station_fakes import FakeStation
+sys.modules["station_link"] = ModuleType("station_link")
+sys.modules["station_link"].Station = FakeStation
+from cap_harness.api import CapApi
+from cap_harness.registry import STATION_STATE_TOOL_NAMES, STATION_PUBLIC_TOOL_NAMES, ToolRegistry
+from cap_harness.runtime import ProgramExecutor
+from cap_harness.station import StationAdapter
+FakeStation.settings = {"observe": ("state",)}
+adapter = StationAdapter()
+adapter.reset("lift_block", 51)
+api = CapApi(adapter, segmentation_provider=None, default_camera=None)
+allowed = STATION_STATE_TOOL_NAMES | STATION_PUBLIC_TOOL_NAMES
+tools = api.register_tools(ToolRegistry(public_extension_allowlist=allowed))
+done = ProgramExecutor(tools).execute_program(
+    "points = station.get_object_points('block1').points\\n"
+    "result = (points.min(axis=0).tolist(), points.mean(axis=0).tolist(), str(points[0]))"
+)
+assert done.ok, done.error
+"""
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_without_images_the_state_takes_their_place(station):
+    adapter = _adapter(station, observe=("state",))
+    api = CapApi(adapter, segmentation_provider=None, default_camera=adapter.default_camera)
+    episode = station.episodes[0]
+
+    assert adapter.camera_names == ()
+    assert adapter.default_camera is None
+    assert adapter.get_controller_metadata()["camera_mounts"] == {}
+    assert episode.image_ticks == []
+    with pytest.raises(ValueError, match="no camera images"):
+        api.segment_text("head", "block")
+    assert not api.generate_grasps("head", np.ones((HEIGHT, WIDTH), bool)).ok
+    assert api.localize_object("block").error.code is ErrorCode.UNSUPPORTED
+
+    # Planners keep away from the surfaces, except those of the thing that is to be grasped.
+    points = api._planning_scene().point_cloud.points
+    near = {
+        name: np.sum(np.all(np.abs(points[:, :2] - place[:2]) <= SIZE + 1e-9, axis=1))
+        for name, place in OBJECTS.items()
+    }
+    assert sum(near.values()) == len(points)
+    assert min(near.values()) >= 100
+    target = adapter.get_object_points("block1")
+    left = api._planning_scene(target_point_cloud=target).point_cloud.points
+    assert len(left) == near["block2"]
+    assert episode.surface_calls == 1  # Nothing has moved
+    adapter.step(RobotAction({"left": _command(HOME)}))
+    adapter.get_object_points()
+    assert episode.surface_calls == 2
+    with pytest.raises(ValueError, match="block1, block2"):
+        adapter.get_object_points("teapot")
+
+
+def test_planners_use_the_depth_images_if_there_are_any(station):
+    adapter = _adapter(station, observe=("state", "color", "depth"))
+    api = CapApi(adapter, segmentation_provider=None, default_camera="head")
+
+    assert adapter.planning_points() is None
+    assert np.min(api._planning_scene().point_cloud.points[:, 2]) == pytest.approx(0.0, abs=1e-6)
+
+
 @pytest.mark.parametrize("robot", [TWO_ARMS, SIX_JOINTS, ONE_ARM, MIXED], ids=lambda r: r.name)
 def test_every_robot_is_driven_through_the_same_calls(station, robot):
     adapter = _adapter(station, robot=robot)
@@ -417,24 +522,30 @@ def test_every_robot_is_driven_through_the_same_calls(station, robot):
     assert set(context.arms) == set(robot.arms)
 
 
+@pytest.mark.parametrize("observe", [("state", "color", "depth"), ("state",)], ids=len)
 @pytest.mark.parametrize(
     "robot", [SIX_JOINTS, ONE_ARM, MIXED, NO_GRIPPER, MOBILE], ids=lambda r: r.name
 )
-def test_the_scene_snapshot_runs_on_every_robot(station, robot):
-    adapter = _adapter(station, robot=robot, observe=("state", "color", "depth"))
+def test_the_scene_snapshot_runs_on_every_robot(station, robot, observe):
+    adapter = _adapter(station, robot=robot, observe=observe)
     api = CapApi(
         adapter,
         segmentation_provider=ExactSegmentationProvider(adapter.episode),
         default_camera=adapter.default_camera,
     )
-    tools = api.register_tools(ToolRegistry(public_extension_allowlist=STATION_PUBLIC_TOOL_NAMES))
+    tools = api.register_tools(ToolRegistry(public_extension_allowlist=ALL_TOOLS))
     source = SNAPSHOT.read_text().replace("PROBE_PROMPTS = []", 'PROBE_PROMPTS = ["block"]')
 
     report = ProgramExecutor(tools).execute_program(source)
 
     assert report.ok, report.error
     assert report.result["probe_camera"] == adapter.default_camera
-    assert report.result["prompt_probes"][0]["num_masks"] == 2
+    assert set(report.result["object_points"]) == set(OBJECTS)
+    assert len(report.result["state"]["block_position"]) == len(OBJECTS)
+    if len(observe) > 1:
+        assert report.result["prompt_probes"][0]["num_masks"] == 2
+    else:
+        assert not report.result["prompt_probes"]
     assert station.episodes[0].ticks > 0
 
 
@@ -590,6 +701,46 @@ def test_a_recorded_run_has_the_published_files(station, tmp_path):
     assert result == {"success": True, "numbers": {"blocks": 1}}
     assert station.starts[-1]["out"] == str(root / "station")
     assert station.starts[-1]["seconds"] is None
+
+
+def test_a_recorded_run_without_images(station, tmp_path):
+    station.settings = {"observe": ("state",)}
+    program = tmp_path / "program.py"
+    program.write_text(
+        "for tick in range(120):\n"
+        "    state = station.get_state()\n"
+        "    q = get_robot_state()\n"
+        "    step(RobotAction({'left': ArmCommand('joint_position', q.joint_positions['left'],"
+        " embodiment=q.embodiment)}))\n"
+        "close_gripper(arm='left')\n"
+        "result = state['block_position'][0][0]\n"
+    )
+
+    outcome = run_program(
+        benchmark="station",
+        suite="lift_block",
+        task_id=0,
+        seed=51,
+        program_path=program,
+        output_root=tmp_path / "runs",
+    )
+
+    assert outcome.program_ok
+    run = json.loads((outcome.run_dir / "run.json").read_text())
+    assert run["providers"]["segmentation"] == "none"
+    assert run["providers"]["exact_state"] is True
+    assert run["capture"]["camera_width"] is None
+    assert not list((outcome.run_dir / "media/videos").iterdir())
+    assert not list((outcome.run_dir / "media/keyframes").iterdir())
+    # The state is kept once a second, and the other calls name the one that has it.
+    kept = [
+        json.loads((call / "output.json").read_text())
+        for call in sorted((outcome.run_dir / "trace/calls").glob("*station-get-state"))
+    ]
+    assert len(kept) == 120
+    full = [i for i, output in enumerate(kept) if "block_position" in output]
+    assert full == [0, 50, 100]
+    assert kept[60]["last_kept"].endswith("station-get-state")
 
 
 def test_curobo_plans_keep_their_full_speed_on_a_station(station, tmp_path, monkeypatch):
